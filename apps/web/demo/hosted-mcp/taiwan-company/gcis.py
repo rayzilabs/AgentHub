@@ -25,7 +25,7 @@ class GcisError(Exception):
 
 
 def valid_ubn(ubn: str) -> bool:
-    """統一編號檢查碼（財政部 110 年起整除 5；第 7 碼為 7 時乘積和 10 可取 1 或 0）。"""
+    """統一編號檢查碼（財政部財政資訊中心 110 年 12 月公告改為被 5 整除；第 7 碼為 7 時乘積和 10 可取 1 或 0）。"""
     if not re.fullmatch(r"\d{8}", ubn or ""):
         return False
     total = 0
