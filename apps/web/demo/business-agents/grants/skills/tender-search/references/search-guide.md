@@ -2,36 +2,20 @@
 
 資料截至 2026-12-02，依政府電子採購網（行政院公共工程委員會，https://web.pcc.gov.tw）官網頁面整理。官網改版時查詢網址的參數可能失效，那時請使用者從首頁「標案查詢」手動查。
 
-**顧問不要自己用程式連這個網站**（官網會擋程式化存取）。下面的網址是組好給使用者點開用的。
+下面的網址是組好給使用者點開用的（顧問不連這個網站）。用 `${CLAUDE_SKILL_DIR}/scripts/pcc_url.py` 組，不要手寫參數。
 
 ## 一、招標查詢
 
 查詢頁：https://web.pcc.gov.tw/prkms/tender/common/basic/indexTenderBasic
 
-組網址（python）：
-
-```python
-from urllib.parse import urlencode
-BASE = "https://web.pcc.gov.tw/prkms/tender/common/basic/readTenderBasic?"
-TENDER_WAYS = {
-    "全部": "TENDER_WAY_ALL_DECLARATION", "公開招標": "TENDER_WAY_1", "公開取得電子報價單": "TENDER_WAY_12",
-    "公開取得報價單或企劃書": "TENDER_WAY_2", "經公開評選或公開徵求之限制性招標": "TENDER_WAY_4",
-    "選擇性招標(個案)": "TENDER_WAY_3", "電子競價": "TENDER_WAY_10",
-}
-NOTICE_TYPES = {"招標公告": "TENDER_DECLARATION", "公開徵求": "SEARCH_APPEAL", "公開閱覽": "PUBLIC_READ", "政府採購預告": "PREDICT"}
-
-def tender_url(keyword="", org="", way="全部", notice="招標公告", start="", end=""):
-    p = {"pageSize": 50, "firstSearch": "true", "searchType": "basic", "isBinding": "N", "isLogIn": "N",
-         "level_1": "on", "orgName": org, "tenderName": keyword, "tenderType": NOTICE_TYPES[notice],
-         "tenderWay": TENDER_WAYS[way], "dateType": "isNow"}
-    if start and end:   # 西元 YYYY/MM/DD；不給日期就是「現在還能投標」的案子
-        p.update(dateType="isDate", tenderStartDate=start, tenderEndDate=end)
-    return BASE + urlencode(p)
-
-print(tender_url("網站維護"))
-print(tender_url("清潔", way="公開取得報價單或企劃書"))
-print(tender_url("教育訓練", notice="政府採購預告"))
+```bash
+python ${CLAUDE_SKILL_DIR}/scripts/pcc_url.py tender 網站維護                         # 現在還能投標的
+python ${CLAUDE_SKILL_DIR}/scripts/pcc_url.py tender 清潔 --way 公開取得報價單或企劃書
+python ${CLAUDE_SKILL_DIR}/scripts/pcc_url.py tender 教育訓練 --notice 政府採購預告      # 還沒招標、可提早準備
+python ${CLAUDE_SKILL_DIR}/scripts/pcc_url.py tender 印刷 --start 2026/11/01 --end 2026/11/30
 ```
+
+`--way`：全部、公開招標、公開取得電子報價單、公開取得報價單或企劃書、經公開評選或公開徵求之限制性招標、選擇性招標(個案)、電子競價。`--notice`：招標公告、公開徵求、公開閱覽、政府採購預告。
 
 結果列表欄位：機關名稱、標案案號、標案名稱、傳輸次數、招標方式、採購性質（工程、財物、勞務）、公告日期、截止投標、預算金額。點「檢視」進公告明細。
 
@@ -39,18 +23,12 @@ print(tender_url("教育訓練", notice="政府採購預告"))
 
 查詢頁：https://web.pcc.gov.tw/prkms/tender/common/agent/indexTenderAgent
 
-```python
-def award_url(keyword="", org="", vendor="", start="", end=""):
-    # 決標公告日期必填，西元 YYYY/MM/DD；未登入一次最多 186 天
-    p = {"pageSize": 50, "firstSearch": "true", "isQuery": "true", "isBinding": "N", "isLogIn": "N",
-         "orgName": org, "tenderName": keyword, "tenderStatus": "TENDER_STATUS_1",
-         "tenderWay": "TENDER_WAY_ALL_DECLARATION", "awardAnnounceStartDate": start, "awardAnnounceEndDate": end,
-         "tenderRange": "TENDER_RANGE_ALL", "gottenVendorName": vendor}
-    return "https://web.pcc.gov.tw/prkms/tender/common/agent/readTenderAgent?" + urlencode(p)
-
-print(award_url("網站維護", start="2026/06/05", end="2026/12/02"))
-print(award_url(vendor="○○資訊股份有限公司", start="2026/06/05", end="2026/12/02"))   # 查某家廠商得過哪些標
+```bash
+python ${CLAUDE_SKILL_DIR}/scripts/pcc_url.py award 網站維護 --start 2026/06/05 --end 2026/12/02
+python ${CLAUDE_SKILL_DIR}/scripts/pcc_url.py award --vendor ○○資訊股份有限公司 --start 2026/06/05 --end 2026/12/02   # 某家廠商得過哪些標
 ```
+
+決標公告日期必填（西元 YYYY/MM/DD），未登入一次最多 186 天，超過時腳本會提醒分段查。
 
 列表欄位：機關名稱、案號、名稱、招標方式、標的分類、公告日期、決標金額。決標公告明細另有：預算金額、底價金額（公開時）、投標廠商家數、每家投標廠商名稱與是否得標、決標日期、履約起迄日期。
 
