@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { strToU8, zipSync } from 'fflate';
 
-// 用 Bearer token 走完整條 API 流程：建立顧問 → 建立專案（機器在 Sprite 或 E2B）→ 開對話 → 多顧問討論 → 刪專案後機器也不在。
+// 用 Bearer token 走完整條 API 流程：建立顧問（上架在測試組織）→ 建立專案（機器在 Sprite 或 E2B）→ 開對話 → 多顧問討論 → 刪專案後機器也不在。
 // 用法：BASE_URL=https://… pnpm exec tsx scripts/smoke.ts（預設 http://localhost:3000）
 process.loadEnvFile(fileURLToPath(new URL('../../../.env', import.meta.url)));
 const { hostFor, loadProjectMachine } = await import('@/lib/hosts');
@@ -17,6 +17,7 @@ if (createError) throw createError;
 const userId = created.user.id;
 
 let projectId: string | undefined;
+let orgId: string | undefined;
 try {
   const anon = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
   const { data: session, error: signInError } = await anon.auth.signInWithPassword({ email, password });
@@ -32,7 +33,8 @@ try {
 
   try {
     console.log(`冒煙測試目標：${BASE}`);
-    console.log('1. 建立並上架兩位顧問');
+    console.log('1. 建立並上架兩位顧問（上架在測試帳號自己的組織，不會出現在公開市集）');
+    orgId = (await call<{ id: string }>('/api/orgs', { method: 'POST', body: JSON.stringify({ name: '冒煙測試' }) })).id;
     const templateIds: string[] = [];
     for (const [name, prompt] of [
       ['法務顧問', '你是台灣執業律師，回答要指出法律風險，簡短。'],
@@ -40,7 +42,7 @@ try {
     ]) {
       const t = await call<{ id: string }>('/api/templates', {
         method: 'POST',
-        body: JSON.stringify({ name, description: `${name}（冒煙測試）`, system_prompt: prompt }),
+        body: JSON.stringify({ name, description: `${name}（冒煙測試）`, system_prompt: prompt, org_id: orgId }),
       });
       const { signedUrl } = await call<{ signedUrl: string }>(`/api/templates/${t.id}/upload-url`, { method: 'POST' });
       const zip = zipSync({ 'check/SKILL.md': strToU8(`---\nname: check\ndescription: ${name}的檢查清單\n---\n\n1. 先確認事實\n`) });
@@ -117,4 +119,9 @@ try {
 } finally {
   const { error } = await admin.auth.admin.deleteUser(userId);
   if (error) console.error(`⚠ 刪除測試使用者 ${email} 失敗：${error.message}`);
+  // 刪使用者會連帶刪掉範本，組織才刪得掉（範本與副本對組織是 restrict）
+  if (orgId) {
+    const { error: orgError } = await admin.from('organizations').delete().eq('id', orgId);
+    if (orgError) console.error(`⚠ 刪除測試組織 ${orgId} 失敗：${orgError.message}`);
+  }
 }

@@ -31,6 +31,7 @@ type FolderRow = { id: string; parent_id: string | null; name: string };
 type Delivered = { file_id: string; name: string; folder: string; size: number };
 
 let projectId: string | undefined;
+let orgId: string | undefined;
 let authHeaders: Record<string, string> = {};
 try {
   const anon = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
@@ -59,10 +60,12 @@ try {
     return { status: res.status, text: await file.text(), disposition: file.headers.get('content-disposition') ?? '' };
   };
 
+  // 顧問上架在測試帳號自己的組織裡，跑測試時不會出現在公開市集
   const publish = async (name: string, prompt: string) => {
+    orgId ??= (await call<{ id: string }>('/api/orgs', { method: 'POST', body: JSON.stringify({ name: '雲端資料夾 e2e' }) })).id;
     const t = await call<{ id: string }>('/api/templates', {
       method: 'POST',
-      body: JSON.stringify({ name, description: `${name}（雲端資料夾 e2e）`, system_prompt: prompt }),
+      body: JSON.stringify({ name, description: `${name}（雲端資料夾 e2e）`, system_prompt: prompt, org_id: orgId }),
     });
     const { signedUrl } = await call<{ signedUrl: string }>(`/api/templates/${t.id}/upload-url`, { method: 'POST' });
     const zip = zipSync({ 'note/SKILL.md': strToU8('---\nname: note\ndescription: 寫報告的格式\n---\n\n標題一行，內容條列。\n') });
@@ -199,6 +202,11 @@ try {
   }
   const { error } = await admin.auth.admin.deleteUser(userId);
   if (error) console.error(`⚠ 刪除測試使用者 ${email} 失敗：${error.message}`);
+  // 刪使用者會連帶刪掉範本，組織才刪得掉（範本與副本對組織是 restrict）
+  if (orgId) {
+    const { error: orgError } = await admin.from('organizations').delete().eq('id', orgId);
+    if (orgError) console.error(`⚠ 刪除測試組織 ${orgId} 失敗：${orgError.message}`);
+  }
 }
 
 const failed = results.filter((r) => !r.pass);
