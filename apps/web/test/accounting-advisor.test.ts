@@ -1,66 +1,23 @@
 // 會計稅務顧問（demo/business-agents/accounting）特有的規則與 skill 附的試算腳本。
-// 格式、skill 清單、MCP 設定、標示、NOTICE、資料日期等共用規則在 business-agents.test.ts。
+// 格式、skill 清單、description 寫法、引用檔案、MCP 設定、標示、禁用詞、NOTICE、資料日期等共用規則在 business-agents.test.ts。
 // 算例出處：法條例題、財政部稅務入口網試算頁，以及 amplify-lab/summa-tw-accounting（MIT）examples/standard_cases.json
 // 標「官方」的題目；標「自行設計」的題目都依條文手算核對過。
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, posix } from 'node:path';
-import { strFromU8, unzipSync } from 'fflate';
-import { beforeAll, describe, expect, it } from 'vitest';
-import { BUSINESS_AGENTS_ROOT, loadDemoAgents, type DemoAgent } from '@/lib/demo';
-import { parseSkillsZip } from '@/lib/skills-zip';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { BUSINESS_AGENTS_ROOT, loadDemoAgents } from '@/lib/demo';
+import { skillScripts } from './skill-scripts';
 
-const DIR = join(BUSINESS_AGENTS_ROOT, 'accounting');
+const { py, pyError } = skillScripts(join(BUSINESS_AGENTS_ROOT, 'accounting', 'skills'));
+const vat = (...args: string[]) => py('business-tax/scripts/vat.py', args);
+const cit = (...args: string[]) => py('corporate-income-tax/scripts/cit.py', args);
 
-describe('會計稅務顧問', () => {
-  let agent: DemoAgent;
-  let files: Record<string, string>; // skill zip 裡的檔案（路徑 → 內容），和上架到平台的一樣
-
-  beforeAll(async () => {
-    agent = (await loadDemoAgents(BUSINESS_AGENTS_ROOT)).find((a) => a.slug === 'accounting')!;
-    files = Object.fromEntries(Object.entries(unzipSync(agent.skillsZip)).map(([p, b]) => [p, strFromU8(b)]));
-  });
-
-  it('每個 skill 的 description 寫明什麼情況用', () => {
-    for (const s of parseSkillsZip(agent.skillsZip)) expect(s.description, s.name).toMatch(/時用|用：/);
-  });
-
-  it('沒有美國稅制的專有名詞', () => {
-    const banned = /1099|W-9|\bIRS\b|sales tax|estimated tax|self-employment|QuickBooks|Xero|\bEIN\b|\bCPA\b|Schedule C/i;
-    expect(JSON.stringify(agent.input)).not.toMatch(banned);
-    for (const [path, text] of Object.entries(files)) expect(text, path).not.toMatch(banned);
-  });
-
-  it('skill 引用的 references 與 scripts 都在 zip 裡', () => {
-    for (const s of parseSkillsZip(agent.skillsZip)) {
-      for (const [, rel] of files[`${s.name}/SKILL.md`].matchAll(/\$\{CLAUDE_SKILL_DIR\}\/([\w./-]+)/g)) {
-        expect(files, `${s.name} → ${rel}`).toHaveProperty([posix.normalize(`${s.name}/${rel}`)]);
-      }
-    }
-  });
-
-  it('薪資計算交給人資顧問，經營分析交給財務分析顧問', () => {
-    expect(agent.input.system_prompt).toContain('人資顧問');
-    expect(agent.input.system_prompt).toContain('財務分析顧問');
-  });
+it('薪資計算交給人資顧問，經營分析交給財務分析顧問', async () => {
+  const agent = (await loadDemoAgents(BUSINESS_AGENTS_ROOT)).find((a) => a.slug === 'accounting')!;
+  expect(agent.input.system_prompt).toContain('人資顧問');
+  expect(agent.input.system_prompt).toContain('財務分析顧問');
 });
-
-// 腳本在 Linux 沙盒執行；Windows 主控台預設不是 UTF-8，所以測試時指定
-const py = (script: string, args: string[]) =>
-  JSON.parse(execFileSync(process.platform === 'win32' ? 'python' : 'python3', [join(DIR, 'skills', script), ...args, '--json'], {
-    encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' },
-  }));
-
-// 失敗時回傳錯誤訊息，成功時回傳 null
-const pyError = (script: string, args: string[]): string | null => {
-  try {
-    py(script, args);
-    return null;
-  } catch (e) {
-    return String((e as { stderr?: string }).stderr ?? e);
-  }
-};
 
 describe('統編檢查碼（ubn_check.py）', () => {
   const run = (...ubns: string[]) => py('bookkeeping-vouchers/scripts/ubn_check.py', ubns).results.map((r: { valid: boolean }) => r.valid);
@@ -80,7 +37,7 @@ describe('統編檢查碼（ubn_check.py）', () => {
 
 describe('營業稅（vat.py）', () => {
   const period = (args: Record<string, number>) =>
-    py('business-tax/scripts/vat.py', ['period', ...Object.entries(args).flatMap(([k, v]) => [`--${k}`, String(v)])]);
+    vat('period', ...Object.entries(args).flatMap(([k, v]) => [`--${k}`, String(v)]));
 
   it.each([
     // 財政部營業稅試算頁（summa vat_off_01～08）
@@ -108,15 +65,15 @@ describe('營業稅（vat.py）', () => {
   });
 
   it('含稅拆算：稅額 = 總計 × 5% ÷ 1.05 四捨五入（施行細則第 38 條公式）', () => {
-    expect(py('business-tax/scripts/vat.py', ['split', '--total', '10500'])).toMatchObject({ net: 10000, tax: 500 });
-    expect(py('business-tax/scripts/vat.py', ['split', '--total', '1000'])).toMatchObject({ net: 952, tax: 48 });
+    expect(vat('split', '--total', '10500')).toMatchObject({ net: 10000, tax: 500 });
+    expect(vat('split', '--total', '1000')).toMatchObject({ net: 952, tax: 48 });
     // 未稅加稅：銷項稅額四捨五入（第 14 條）
-    expect(py('business-tax/scripts/vat.py', ['split', '--net', '9990'])).toMatchObject({ tax: 500, total: 10490 });
+    expect(vat('split', '--net', '9990')).toMatchObject({ tax: 500, total: 10490 });
   });
 
   it('小規模營業人：起徵點貨物 10 萬、勞務 5 萬（114/1/1 起），兼營按比例合計', () => {
     const small = (goods: number, services: number) =>
-      py('business-tax/scripts/vat.py', ['small', '--goods', String(goods), '--services', String(services)]);
+      vat('small', '--goods', String(goods), '--services', String(services));
     expect(small(90000, 0)).toMatchObject({ below_threshold: true, monthly_tax: 0 });
     // 60,000 / 100,000 + 25,000 / 50,000 = 110% → 課徵；85,000 × 1% = 850
     expect(small(60000, 25000)).toMatchObject({ below_threshold: false, monthly_tax: 850, quarterly_tax: 2550 });
@@ -131,17 +88,17 @@ describe('營所稅（cit.py）', () => {
     [120000, 0], [120001, 0], [175555, 27777], [200000, 40000], [200001, 40000], [500000, 100000], [1333333, 266666],
     [150000, 15000], [100000, 0],
   ])('課稅所得 %i → 應納 %i（所得稅法第 5 條第 5 項）', (income, tax) => {
-    expect(py('corporate-income-tax/scripts/cit.py', ['tax', '--income', String(income)]).tax).toBe(tax);
+    expect(cit('tax', '--income', String(income)).tax).toBe(tax);
   });
 
   it('暫繳：上年度應納稅額的一半；或用前半年所得試算（第 67 條）', () => {
-    expect(py('corporate-income-tax/scripts/cit.py', ['provisional', '--last-year-tax', '240000']).provisional_tax).toBe(120000);
+    expect(cit('provisional', '--last-year-tax', '240000').provisional_tax).toBe(120000);
     // 前半年所得 300,000 → 全年 600,000 → 稅額 120,000 → 暫繳 60,000
-    expect(py('corporate-income-tax/scripts/cit.py', ['provisional', '--first-half-income', '300000']).provisional_tax).toBe(60000);
+    expect(cit('provisional', '--first-half-income', '300000').provisional_tax).toBe(60000);
   });
 
   it('未分配盈餘加徵 5%（第 66-9 條，107 年度起）', () => {
-    expect(py('corporate-income-tax/scripts/cit.py', ['undistributed', '--amount', '1000000']).tax).toBe(50000);
+    expect(cit('undistributed', '--amount', '1000000').tax).toBe(50000);
   });
 
   it.each([
@@ -152,11 +109,11 @@ describe('營所稅（cit.py）', () => {
     [['--service', '50000000'], 326000],
     [['--freight', '180000000'], 900000],
   ])('交際費限額 %j → %i', (args, limit) => {
-    expect(py('corporate-income-tax/scripts/cit.py', ['entertainment', ...args]).limit).toBe(limit);
+    expect(cit('entertainment', ...args).limit).toBe(limit);
   });
 
   it('交際費：給實際金額時算出可認列與剔除', () => {
-    expect(py('corporate-income-tax/scripts/cit.py', ['entertainment', '--purchases', '20000000', '--sales', '30000000', '--actual', '200000']))
+    expect(cit('entertainment', '--purchases', '20000000', '--sales', '30000000', '--actual', '200000'))
       .toMatchObject({ limit: 165000, allowed: 165000, disallowed: 35000 });
   });
 });

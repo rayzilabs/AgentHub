@@ -1,50 +1,13 @@
-// 人資顧問（demo/business-agents/hr）特有的規則與 skill 附的試算腳本。
-// 格式、skill 清單、MCP 設定、標示、NOTICE、資料日期等共用規則在 business-agents.test.ts。
-import { execFileSync } from 'node:child_process';
-import { join, posix } from 'node:path';
-import { strFromU8, unzipSync } from 'fflate';
-import { beforeAll, describe, expect, it } from 'vitest';
-import { BUSINESS_AGENTS_ROOT, loadDemoAgents, type DemoAgent } from '@/lib/demo';
-import { parseSkillsZip } from '@/lib/skills-zip';
+// 人資顧問（demo/business-agents/hr）skill 附的試算腳本。
+// 格式、skill 清單、description 寫法、引用檔案、MCP 設定、標示、禁用詞、NOTICE、資料日期等共用規則在 business-agents.test.ts。
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { BUSINESS_AGENTS_ROOT } from '@/lib/demo';
+import { skillScripts } from './skill-scripts';
 
-const DIR = join(BUSINESS_AGENTS_ROOT, 'hr');
-
-describe('人資顧問', () => {
-  let hr: DemoAgent;
-  let files: Record<string, string>; // skill zip 裡的檔案（路徑 → 內容），和上架到平台的一樣
-
-  beforeAll(async () => {
-    hr = (await loadDemoAgents(BUSINESS_AGENTS_ROOT)).find((a) => a.slug === 'hr')!;
-    files = Object.fromEntries(Object.entries(unzipSync(hr.skillsZip)).map(([p, b]) => [p, strFromU8(b)]));
-  });
-
-  it('每個 skill 的 description 寫明什麼情況用', () => {
-    for (const s of parseSkillsZip(hr.skillsZip)) expect(s.description, s.name).toMatch(/時用|用：/);
-  });
-
-  it('沒有美國勞動法的專有名詞', () => {
-    const banned = /at-will|FLSA|401\(?k\)?|W-2|\bexempt\b|state law|RSU|EEOC|OSHA|COBRA|FMLA/i;
-    expect(JSON.stringify(hr.input)).not.toMatch(banned);
-    for (const [path, text] of Object.entries(files)) expect(text, path).not.toMatch(banned);
-  });
-
-  it('skill 引用的 references 與 scripts 都在 zip 裡', () => {
-    for (const s of parseSkillsZip(hr.skillsZip)) {
-      for (const [, rel] of files[`${s.name}/SKILL.md`].matchAll(/\$\{CLAUDE_SKILL_DIR\}\/([\w./-]+)/g)) {
-        // 可能引用其他 skill 的檔案（../leave/...），先正規化成 zip 裡的路徑
-        expect(files, `${s.name} → ${rel}`).toHaveProperty([posix.normalize(`${s.name}/${rel}`)]);
-      }
-    }
-  });
-});
+const { py, pyError } = skillScripts(join(BUSINESS_AGENTS_ROOT, 'hr', 'skills'));
 
 describe('試算腳本', () => {
-  // 腳本在 Linux 沙盒執行；Windows 主控台預設不是 UTF-8，所以測試時指定
-  const py = (script: string, args: string[]) =>
-    JSON.parse(execFileSync(process.platform === 'win32' ? 'python' : 'python3', [join(DIR, 'skills', script), ...args, '--json'], {
-      encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' },
-    }));
-
   it('資遣費：新制每滿 1 年 ½ 個月，未滿 1 年按比例，最高 6 個月', () => {
     // 2023-03-01 到職、2026-09-01 離職，平均工資 45,000：年資 3 年 6 個月 → 3.5 / 2 = 1.75 個月
     const r = py('termination/scripts/severance.py', ['--onboard', '2023-03-01', '--leave', '2026-09-01', '--avg-wage', '45000']);
@@ -60,16 +23,6 @@ describe('試算腳本', () => {
     expect(r.parts['新制'].amount).toBe(240000);
     expect(r.total).toBe(280000);
   });
-
-  // 失敗時回傳錯誤訊息，成功時回傳 null
-  const pyError = (script: string, args: string[]): string | null => {
-    try {
-      py(script, args);
-      return null;
-    } catch (e) {
-      return String((e as { stderr?: string }).stderr ?? e);
-    }
-  };
 
   it('資遣費：勞動部官網範例（年資 3 年 6 個月 15 天、平均工資 30,000）新制 53,125、舊制 107,500', () => {
     // 新制：30,000 × ½ × {3 + (6 + 15/30) ÷ 12} ≒ 53,124.9

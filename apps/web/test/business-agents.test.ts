@@ -1,5 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises';
-import path from 'node:path';
+import path, { posix } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BUSINESS_AGENTS_ROOT, loadDemoAgents, type DemoAgent } from '@/lib/demo';
@@ -25,6 +25,10 @@ type AgentSpec = {
   allowedTerms?: Record<string, string[]>;
   /** 不放數字與價格、所以不用標「資料截至」的範本（相對於 skills/） */
   undatedReferences?: string[];
+  /** 每個 skill 的 description 都要符合的寫法（例如寫明「什麼情況用」） */
+  descriptionPattern?: RegExp;
+  /** 這個領域另外要擋的外國制度專有名詞（agent.json 與 skill 檔都檢查，不受 allowedTerms 影響） */
+  bannedPattern?: RegExp;
 };
 
 const DEMO_NOTE = '（示範內容，正式版本將由執業專業人士提供）';
@@ -51,6 +55,8 @@ const AGENTS: Record<string, AgentSpec> = {
       'anthropics/knowledge-work-plugins', 'Apache License 2.0', 'StuartYo/ledger-room', 'joepspsps2/tw-payroll-rules',
       'amplify-lab/summa-tw-accounting', 'asgard-ai-platform/mcp-tw-company', 'MIT',
     ],
+    descriptionPattern: /時用|用：/,
+    bannedPattern: /1099|W-9|\bIRS\b|sales tax|estimated tax|self-employment|QuickBooks|Xero|\bEIN\b|\bCPA\b|Schedule C/i,
   },
   legal: {
     skills: [
@@ -84,6 +90,8 @@ const AGENTS: Record<string, AgentSpec> = {
     ],
     playbook: 'hr-playbook',
     noticeMentions: ['anthropics/claude-for-legal', 'anthropics/knowledge-work-plugins', 'Apache License 2.0', 'hikari5014/Labor-Pixie', 'law24tw/tw-legal-calc', 'MIT'],
+    descriptionPattern: /時用|用：/,
+    bannedPattern: /at-will|FLSA|401\(?k\)?|W-2|\bexempt\b|state law|RSU|EEOC|OSHA|COBRA|FMLA/i,
   },
   grants: {
     skills: [
@@ -176,6 +184,28 @@ describe.each(Object.entries(AGENTS))('%s', (slug, spec) => {
         expect(f.text.includes(term), `${f.file} 出現「${term}」`).toBe(false);
       }
       expect(f.text, `${f.file} 出現美元金額`).not.toMatch(DOLLAR_AMOUNT);
+    }
+  });
+
+  it('skill description 符合這位顧問的寫法', () => {
+    if (!spec.descriptionPattern) return;
+    for (const k of parseSkillsZip(agent.skillsZip)) expect(k.description, k.name).toMatch(spec.descriptionPattern);
+  });
+
+  it('沒有這個領域的外國制度專有名詞', () => {
+    if (!spec.bannedPattern) return;
+    expect(JSON.stringify(agent.input)).not.toMatch(spec.bannedPattern);
+    for (const f of files) expect(f.text, f.file).not.toMatch(spec.bannedPattern);
+  });
+
+  it('SKILL.md 引用的 references 與 scripts 都在 zip 裡', () => {
+    const names = new Set(files.map((f) => f.file));
+    for (const f of files.filter((x) => x.file.endsWith('/SKILL.md'))) {
+      const skill = f.file.split('/')[0];
+      // 可能引用其他 skill 的檔案（../business-tax/...），先正規化成 zip 裡的路徑
+      for (const [, rel] of f.text.matchAll(/\$\{CLAUDE_SKILL_DIR\}\/([\w./-]+)/g)) {
+        expect(names.has(posix.normalize(`${skill}/${rel}`)), `${f.file} → ${rel}`).toBe(true);
+      }
     }
   });
 
