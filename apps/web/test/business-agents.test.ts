@@ -68,6 +68,27 @@ const AGENTS: Record<string, AgentSpec> = {
     playbook: 'hr-playbook',
     noticeMentions: ['anthropics/claude-for-legal', 'anthropics/knowledge-work-plugins', 'Apache License 2.0', 'hikari5014/Labor-Pixie', 'law24tw/tw-legal-calc', 'MIT'],
   },
+  grants: {
+    skills: [
+      'grant-execution', 'grant-matching', 'grant-proposal', 'grants-setup', 'policy-loans',
+      'tender-bid', 'tender-performance', 'tender-search',
+    ],
+    mcpServers: [
+      { name: 'taiwan-law', transport: 'remote', hosted: true, required_secrets: [] },
+      { name: 'taiwan-holidays', transport: 'remote', hosted: true, required_secrets: [] },
+    ],
+    toolNames: [
+      'taiwan_law__search_taiwan_laws', 'taiwan_law__search_taiwan_regulations',
+      'taiwan_holidays__count_workdays', 'taiwan_holidays__add_workdays',
+    ],
+    playbook: 'grants-playbook',
+    extraDisclaimer: '補助與標案資訊以主管機關當年度公告及招標文件為準',
+    noticeMentions: [
+      'anthropics/knowledge-work-plugins', 'Apache License 2.0', 'ConquestCapital/bid-manager-rfp-skills',
+      'Openclaw-Metis/rfp-architect', 'x0c/tech-proposal-writing-skill', 'serzh261/proposal-writing-skill',
+      'greenQQQ/bidding-radar-concept', 'MIT',
+    ],
+  },
   marketing: {
     skills: [
       'campaign-plan', 'copywriting', 'customer-competitor-research', 'line-official-account',
