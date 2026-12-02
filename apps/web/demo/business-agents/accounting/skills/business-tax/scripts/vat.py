@@ -38,13 +38,13 @@ def round_yuan(value) -> int:
 def period(output_tax, input_tax, non_deductible=0, prior_credit=0, zero_rated_sales=0, fixed_asset_input_tax=0):
     deductible = input_tax - non_deductible
     balance = output_tax - deductible - prior_credit
+    label = "應納" if balance >= 0 else "溢付"
+    steps = [f"銷項 {output_tax:,} − 可扣抵進項 {deductible:,} − 上期留抵 {prior_credit:,} = {label} {abs(balance):,}"]
     if balance >= 0:
-        return {"payable": balance, "overpaid": 0, "refund_limit": 0, "refund": 0, "credit_carried": 0,
-                "steps": [f"銷項 {output_tax:,} − 可扣抵進項 {deductible:,} − 上期留抵 {prior_credit:,} = 應納 {balance:,}"]}
+        return {"payable": balance, "overpaid": 0, "refund_limit": 0, "refund": 0, "credit_carried": 0, "steps": steps}
     overpaid = -balance
     limit = round_yuan(Decimal(zero_rated_sales) * RATE) + fixed_asset_input_tax
     refund = min(overpaid, limit)
-    steps = [f"銷項 {output_tax:,} − 可扣抵進項 {deductible:,} − 上期留抵 {prior_credit:,} = 溢付 {overpaid:,}"]
     if limit:
         steps.append(f"退稅限額 = 零稅率銷售額 {zero_rated_sales:,} × 5% + 固定資產進項 {fixed_asset_input_tax:,} = {limit:,}")
         steps.append(f"應退 {refund:,}（溢付與限額取小），留抵 {overpaid - refund:,}")
@@ -104,7 +104,7 @@ def main():
         r = split(a.total, a.net)
     else:
         r = small(a.goods, a.services)
-    print(json.dumps(r, ensure_ascii=False) if a.json else json.dumps(r, ensure_ascii=False, indent=2))
+    print(json.dumps(r, ensure_ascii=False, indent=None if a.json else 2))
 
 
 if __name__ == "__main__":

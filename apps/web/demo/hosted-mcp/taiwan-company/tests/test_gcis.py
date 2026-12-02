@@ -4,11 +4,7 @@ import unittest
 
 import gcis
 
-ENTITY = "673F0FC0-B3A7-429F-9041-E9866836B66D"
-COMPANY = "5F64D864-61CB-4D0D-8AD9-492047CC1EA6"
-COMPANY_ITEMS = "236EE382-4942-41A9-BD03-CA0709025E7C"
-BUSINESS = "426D5542-5F05-43EB-83F9-F1300F14E1F1"
-SEARCH = "6BBA2268-1367-4B42-9CCA-BC17499EBE8C"
+ENTITY, COMPANY, COMPANY_ITEMS, BUSINESS, SEARCH = gcis.ENTITY, gcis.COMPANY, gcis.COMPANY_ITEMS, gcis.BUSINESS, gcis.SEARCH
 
 
 def entity(company="N", branch="N", business="N"):
@@ -84,7 +80,7 @@ class LookupUbn(unittest.TestCase):
         self.assertEqual(r["setup_date"], "1969-08-02")
         self.assertEqual(r["capital"], 10000000)
         self.assertEqual(r["business_items"], [{"code": "F106020", "name": "日常用品批發業"}, {"code": "F401010", "name": "國際貿易業"}])
-        self.assertIn(("" + COMPANY, "Business_Accounting_NO eq 63304348"), api.calls)
+        self.assertIn((COMPANY, "Business_Accounting_NO eq 63304348"), api.calls)
         self.assertIn("findbiz.nat.gov.tw", r["verify_url"])
 
     def test_business_reports_sole_or_partnership(self):

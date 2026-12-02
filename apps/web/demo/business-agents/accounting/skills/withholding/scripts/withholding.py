@@ -58,8 +58,13 @@ def round_yuan(value) -> int:
     return int(Decimal(value).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
+def charges_nhi(kind: str, non_resident: bool, nhi_exempt: bool) -> bool:
+    """這筆給付要不要算補充保費（不看金額門檻）。"""
+    return TYPES[kind][2] and not non_resident and not nhi_exempt
+
+
 def from_gross(kind: str, gross: int, non_resident: bool, nhi_exempt: bool) -> dict:
-    resident_rate, nonresident_rate, nhi_applies, label = TYPES[kind]
+    resident_rate, nonresident_rate, _, label = TYPES[kind]
     tax = round_yuan(Decimal(gross) * Decimal(nonresident_rate if non_resident else resident_rate))
     notes = []
     if non_resident:
@@ -70,10 +75,11 @@ def from_gross(kind: str, gross: int, non_resident: bool, nhi_exempt: bool) -> d
         tax = 0
         notes.append("每次應扣稅額不超過 2,000 元，免予扣繳（扣繳率標準第 13 條），但仍要列單申報免扣繳憑單")
     nhi = 0
-    if nhi_applies and not non_resident and not nhi_exempt and gross >= NHI_MIN:
-        nhi = round_yuan(Decimal(min(gross, NHI_CAP)) * NHI_RATE)
-    elif nhi_applies and not non_resident and not nhi_exempt:
-        notes.append("單次給付未達 2 萬元，免扣補充保費")
+    if charges_nhi(kind, non_resident, nhi_exempt):
+        if gross >= NHI_MIN:
+            nhi = round_yuan(Decimal(min(gross, NHI_CAP)) * NHI_RATE)
+        else:
+            notes.append("單次給付未達 2 萬元，免扣補充保費")
     return {"type": label, "gross": gross, "tax": tax, "nhi": nhi, "net": gross - tax - nhi,
             "resident": not non_resident, "notes": notes}
 
@@ -83,9 +89,9 @@ def from_net(kind: str, net: int, non_resident: bool, nhi_exempt: bool) -> dict:
     plain = from_gross(kind, net, non_resident, nhi_exempt)
     if plain["tax"] == 0 and plain["nhi"] == 0:
         return plain
-    resident_rate, nonresident_rate, nhi_applies, _ = TYPES[kind]
+    resident_rate, nonresident_rate, _, _ = TYPES[kind]
     rate = Decimal(nonresident_rate if non_resident else resident_rate)
-    if nhi_applies and not non_resident and not nhi_exempt:
+    if charges_nhi(kind, non_resident, nhi_exempt):
         rate += NHI_RATE
     estimate = int(Decimal(net) / (1 - rate))
     for gross in range(max(net, estimate - 100), estimate + 100):
@@ -119,12 +125,13 @@ def main():
     if a.type not in TYPES:
         hint = "薪資、兼職、獎金的扣繳請交給人資顧問計算。" if a.type in ("salary", "bonus", "parttime", "wage") else ""
         sys.exit(f"不認得的類別「{a.type}」。{hint}可用的類別：{'、'.join(f'{k}（{v[3]}）' for k, v in TYPES.items())}")
-    if a.non_resident and TYPES[a.type][1] is None:
-        sys.exit(f"付給非居住者的{TYPES[a.type][3]}要不要扣繳、扣多少，要看所得性質與是否為我國來源所得，請會計師判斷")
+    _, nonresident_rate, _, label = TYPES[a.type]
+    if a.non_resident and nonresident_rate is None:
+        sys.exit(f"付給非居住者的{label}要不要扣繳、扣多少，要看所得性質與是否為我國來源所得，請會計師判斷")
     r = from_net(a.type, a.net, a.non_resident, a.no_nhi) if a.net is not None else from_gross(a.type, a.amount, a.non_resident, a.no_nhi)
     if a.paid_on:
         r.update(due_dates(a.paid_on, a.non_resident))
-    print(json.dumps(r, ensure_ascii=False) if a.json else json.dumps(r, ensure_ascii=False, indent=2))
+    print(json.dumps(r, ensure_ascii=False, indent=None if a.json else 2))
 
 
 if __name__ == "__main__":

@@ -115,8 +115,8 @@ def main():
         tax = floor_yuan(Decimal(a.amount) * Decimal("0.05"))
         r = {"amount": a.amount, "tax": tax, "steps": [f"{a.amount:,} × 5% = {tax:,}"]}
     else:
-        r = entertainment({k: getattr(a, k) for k in LABELS if getattr(a, k)}, a.blue, a.export, a.actual)
-    print(json.dumps(r, ensure_ascii=False) if a.json else json.dumps(r, ensure_ascii=False, indent=2))
+        r = entertainment({k: getattr(a, k) for k in LABELS}, a.blue, a.export, a.actual)
+    print(json.dumps(r, ensure_ascii=False, indent=None if a.json else 2))
 
 
 if __name__ == "__main__":

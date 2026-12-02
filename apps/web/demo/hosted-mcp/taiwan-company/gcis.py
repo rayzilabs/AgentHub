@@ -6,6 +6,7 @@
 import json
 import re
 import ssl
+from concurrent.futures import ThreadPoolExecutor
 import urllib.parse
 import urllib.request
 
@@ -19,6 +20,11 @@ SEARCH = "6BBA2268-1367-4B42-9CCA-BC17499EBE8C"  # 公司名稱關鍵字查詢
 VERIFY_URL = "https://findbiz.nat.gov.tw/"
 WEIGHTS = (1, 2, 1, 2, 1, 2, 4, 1)
 
+# 經濟部的憑證鏈過不了 Python 3.13 起預設的嚴格 X.509 檢查；CA 驗證照做，只放寬這一項（同上游做法）
+_SSL = ssl.create_default_context()
+if hasattr(ssl, "VERIFY_X509_STRICT"):
+    _SSL.verify_flags &= ~ssl.VERIFY_X509_STRICT
+
 
 class GcisError(Exception):
     """經濟部 API 連不上或回了看不懂的內容。訊息會直接給模型看。"""
@@ -26,7 +32,7 @@ class GcisError(Exception):
 
 def valid_ubn(ubn: str) -> bool:
     """統一編號檢查碼（財政部財政資訊中心 110 年 12 月公告改為被 5 整除；第 7 碼為 7 時乘積和 10 可取 1 或 0）。"""
-    if not re.fullmatch(r"\d{8}", ubn or ""):
+    if not re.fullmatch(r"\d{8}", ubn):
         return False
     total = 0
     for digit, weight in zip(ubn, WEIGHTS):
@@ -50,12 +56,8 @@ def fetch(api_id: str, filter_expr: str, top: int = 50):
     """實際呼叫經濟部 API。測試時換成假的。"""
     query = urllib.parse.urlencode({"$format": "json", "$filter": filter_expr, "$skip": 0, "$top": top})
     request = urllib.request.Request(f"{BASE}{api_id}?{query}", headers={"User-Agent": "agenthub-taiwan-company/1.0"})
-    context = ssl.create_default_context()
-    # 經濟部的憑證鏈過不了 Python 3.13 起預設的嚴格 X.509 檢查；CA 驗證照做，只放寬這一項（同上游做法）
-    if hasattr(ssl, "VERIFY_X509_STRICT"):
-        context.verify_flags &= ~ssl.VERIFY_X509_STRICT
     try:
-        with urllib.request.urlopen(request, timeout=20, context=context) as response:
+        with urllib.request.urlopen(request, timeout=20, context=_SSL) as response:
             body = response.read().decode("utf-8")
     except OSError as e:
         raise GcisError(f"經濟部商工登記 API 暫時連不上（{e}），請稍後再查，或請使用者到 {VERIFY_URL} 查詢") from e
@@ -72,7 +74,11 @@ def _items(rows, key):
 
 
 def _company(ubn, api):
-    rows = api(COMPANY, f"Business_Accounting_NO eq {ubn}")
+    # 基本資料與營業項目是兩支獨立的 API，同時查
+    with ThreadPoolExecutor(2) as pool:
+        profile = pool.submit(api, COMPANY, f"Business_Accounting_NO eq {ubn}")
+        items = pool.submit(api, COMPANY_ITEMS, f"Business_Accounting_NO eq {ubn}")
+        rows, item_rows = profile.result(), items.result()
     if not rows:
         return {"found": False, "note": "經濟部判定是公司，但查不到基本資料，請到公示資料查詢網站確認"}
     c = rows[0]
@@ -87,7 +93,7 @@ def _company(ubn, api):
         "last_change_date": roc_to_iso(c.get("Change_Of_Approval_Data")),
         "capital": c.get("Capital_Stock_Amount"),
         "paid_in_capital": c.get("Paid_In_Capital_Amount"),
-        "business_items": _items(api(COMPANY_ITEMS, f"Business_Accounting_NO eq {ubn}"), "Cmp_Business"),
+        "business_items": _items(item_rows, "Cmp_Business"),
     }
     start, end = roc_to_iso(c.get("Sus_Beg_Date")), roc_to_iso(c.get("Sus_End_Date"))
     if start or end:

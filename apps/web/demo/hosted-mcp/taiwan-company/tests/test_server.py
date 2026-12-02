@@ -2,7 +2,12 @@
 執行：在 taiwan-company 目錄 `python -m unittest discover -s tests`（需要 requirements.txt 的套件）"""
 import asyncio
 import os
+import time
 import unittest
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric import ec
+from starlette.testclient import TestClient
 
 os.environ.setdefault("AGENTHUB_MCP_URL", "http://127.0.0.1:8080/mcp")
 os.environ.setdefault("AGENTHUB_PLATFORM_URL", "http://127.0.0.1:1")
@@ -56,13 +61,6 @@ class PlatformToken(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        import time
-
-        import jwt
-        from cryptography.hazmat.primitives.asymmetric import ec
-        from starlette.testclient import TestClient
-
-        cls.jwt, cls.time = jwt, time
         cls.key = ec.generate_private_key(ec.SECP256R1())
         public = cls.key.public_key()
         cls.orig_jwks = server._jwks
@@ -76,9 +74,9 @@ class PlatformToken(unittest.TestCase):
         server._jwks = cls.orig_jwks
 
     def token(self, **override):
-        claims = {"iss": server.PLATFORM_URL, "aud": server.MCP_URL, "sub": "project-1", "exp": int(self.time.time()) + 300}
+        claims = {"iss": server.PLATFORM_URL, "aud": server.MCP_URL, "sub": "project-1", "exp": int(time.time()) + 300}
         claims.update(override)
-        return self.jwt.encode(claims, self.key, algorithm="ES256", headers={"kid": "test"})
+        return jwt.encode(claims, self.key, algorithm="ES256", headers={"kid": "test"})
 
     def post(self, token=None):
         headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
@@ -96,7 +94,7 @@ class PlatformToken(unittest.TestCase):
         self.assertEqual(self.post().status_code, 401)
         self.assertEqual(self.post(self.token(aud="http://other/mcp")).status_code, 401)
         self.assertEqual(self.post(self.token(iss="http://other-platform")).status_code, 401)
-        self.assertEqual(self.post(self.token(exp=int(self.time.time()) - 600)).status_code, 401)
+        self.assertEqual(self.post(self.token(exp=int(time.time()) - 600)).status_code, 401)
 
 
 if __name__ == "__main__":

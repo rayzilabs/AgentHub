@@ -38,22 +38,20 @@ def build(year: int, entity: str, vat: str, long_holiday: bool, withholding: boo
         items.append({"date": date.isoformat(), "check_from": (date - dt.timedelta(days=1)).isoformat(),
                       "item": item, "legal_basis": basis})
 
+    file_by, give_by = (dt.date(year, 2, 5), dt.date(year, 2, 15)) if long_holiday else (dt.date(year, 1, 31), dt.date(year, 2, 10))
     if withholding:
         for m in range(1, 13):
             add(dt.date(year, m, 10), "繳納上月扣繳稅款（有扣繳才需要）", "所得稅法第 92 條第 1 項")
             add(last_day(year, m), "繳納上月扣取的二代健保補充保費（有扣取才需要）", "全民健康保險法第 31 條")
-        file_by, give_by = (dt.date(year, 2, 5), dt.date(year, 2, 15)) if long_holiday else (dt.date(year, 1, 31), dt.date(year, 2, 10))
         add(file_by, f"申報 {year - 1} 年度扣繳憑單與免扣繳憑單（網路申報 1/1 起）", "所得稅法第 92 條第 1 項")
         add(give_by, f"填發 {year - 1} 年度扣繳憑單與免扣繳憑單給所得人（網路申報可勾選免填發）", "所得稅法第 92 條第 1 項")
     if entity == "company":
-        add(dt.date(year, 2, 5) if long_holiday else dt.date(year, 1, 31),
-            f"申報 {year - 1} 年度股利憑單及全年股利分配彙總資料（有分配股利才需要）", "所得稅法第 102-1 條")
+        add(file_by, f"申報 {year - 1} 年度股利憑單及全年股利分配彙總資料（有分配股利才需要）", "所得稅法第 102-1 條")
 
     if vat == "regular":
         for m in (1, 3, 5, 7, 9, 11):
-            prev = (m - 2) % 12 or 12
-            start = f"{prev}-{prev + 1} 月"
-            add(dt.date(year, m, 15), f"營業稅申報繳納（401／403，{start}）", "加值型及非加值型營業稅法第 35 條第 1 項")
+            prev = (m - 2) % 12  # 1 月申報前一年 11-12 月
+            add(dt.date(year, m, 15), f"營業稅申報繳納（401／403，{prev}-{prev + 1} 月）", "加值型及非加值型營業稅法第 35 條第 1 項")
     elif vat == "monthly":
         for m in range(1, 13):
             add(dt.date(year, m, 15), f"營業稅按月申報繳納（401，{(m - 2) % 12 + 1} 月）", "加值型及非加值型營業稅法第 35 條第 2 項")
@@ -95,7 +93,7 @@ def main():
               "note": "法定日期；每筆用 taiwan_holidays__add_workdays（from＝check_from、workdays＝1）確認順延後的日期"}
     if a.vat == "small":
         result["small_business"] = "小規模營業人不用申報營業稅：國稅局每三個月查定一次、寄繳款書，照繳款書上的期限繳"
-    print(json.dumps(result, ensure_ascii=False) if a.json else json.dumps(result, ensure_ascii=False, indent=2))
+    print(json.dumps(result, ensure_ascii=False, indent=None if a.json else 2))
 
 
 if __name__ == "__main__":
