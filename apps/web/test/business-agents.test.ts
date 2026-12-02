@@ -35,6 +35,23 @@ const US_RESIDUE = ['FTC', 'CAN-SPAM', 'GDPR', 'CCPA', 'FLSA', 'at-will', '401(k
 const DOLLAR_AMOUNT = /\$\s?\d/;
 
 const AGENTS: Record<string, AgentSpec> = {
+  accounting: {
+    skills: [
+      'accounting-setup', 'bookkeeping-vouchers', 'business-tax', 'corporate-income-tax',
+      'invoices', 'month-end-close', 'tax-calendar', 'withholding',
+    ],
+    mcpServers: [
+      { name: 'taiwan-law', transport: 'remote', hosted: true, required_secrets: [] },
+      { name: 'taiwan-holidays', transport: 'remote', hosted: true, required_secrets: [] },
+      { name: 'taiwan-company', transport: 'remote', hosted: true, required_secrets: [] },
+    ],
+    toolNames: ['taiwan_law__search_taiwan_laws', 'taiwan_holidays__add_workdays', 'taiwan_company__lookup_ubn'],
+    playbook: 'accounting-playbook',
+    noticeMentions: [
+      'anthropics/knowledge-work-plugins', 'Apache License 2.0', 'StuartYo/ledger-room', 'joepspsps2/tw-payroll-rules',
+      'amplify-lab/summa-tw-accounting', 'asgard-ai-platform/mcp-tw-company', 'MIT',
+    ],
+  },
   legal: {
     skills: [
       'ad-claims-review', 'contract-review', 'legal-letter', 'legal-risk-triage',
