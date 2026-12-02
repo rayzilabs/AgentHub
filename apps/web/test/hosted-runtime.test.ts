@@ -104,7 +104,7 @@ describe('createHostedOps', () => {
 
   it('provision 在 E2B 上：建立時逾時 15 分鐘、以 agenthub-svc 啟動 deploy 服務', async () => {
     process.env.E2B_API_KEY = 'test-e2b-key';
-    const run = vi.fn().mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
+    const run = vi.fn().mockResolvedValue({ stdout: '', stderr: '', exitCode: 0, disconnect: vi.fn().mockResolvedValue(undefined) });
     const sbx = { sandboxId: 'sbx-new', getHost: (p: number) => `${p}-sbx-new.e2b.app`, trafficAccessToken: 'traffic-tok', commands: { run } };
     const sdk = { create: vi.fn().mockResolvedValue(sbx), connect: vi.fn().mockResolvedValue(sbx) };
     const ops = createHostedOps({ hosts: () => createE2bHost(sdk as never) });

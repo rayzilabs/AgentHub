@@ -116,10 +116,15 @@ ${E2B_SERVICE_SCRIPT}AGENTHUB_SVC_EOF
 chown root:root ${tmp} && chmod 755 ${tmp} && if cmp -s ${tmp} ${SVC_PATH}; then rm -f ${tmp}; else mv -f ${tmp} ${SVC_PATH}; fi`, { user: 'root' });
   }
 
-  // setsid -f 讓 agenthub-svc 自己當群組領頭；等 pid 檔出現才算啟動完成
+  // setsid -f 讓 agenthub-svc 自己當群組領頭；等 pid 檔出現才算啟動完成。
+  // 背景指令的串流要中斷（服務照跑）：一直開著的話，沙盒暫停時 SDK 重連會把它叫醒，呼叫端程序活多久它就醒多久
   async function launch(m: Machine, name: string, argv: string[]): Promise<void> {
-    await run(m, `sudo -n setsid -f agenthub-svc ${argv.map(quote).join(' ')}`, { background: true, timeoutMs: 0 });
-    await run(m, `for _ in $(seq 25); do [ -f /run/agenthub/${name}.pid ] && exit 0; sleep 0.2; done; echo 服務 ${name} 沒有啟動 >&2; exit 1`);
+    const handle = await (await connect(m)).commands.run(`sudo -n setsid -f agenthub-svc ${argv.map(quote).join(' ')}`, { background: true, timeoutMs: 0 });
+    try {
+      await run(m, `for _ in $(seq 25); do [ -f /run/agenthub/${name}.pid ] && exit 0; sleep 0.2; done; echo 服務 ${name} 沒有啟動 >&2; exit 1`);
+    } finally {
+      await handle.disconnect();
+    }
   }
 
   async function infoState(id: string): Promise<Liveness> {

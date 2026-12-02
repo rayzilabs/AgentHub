@@ -7,7 +7,8 @@ const machine: Machine = { host: 'e2b', name: 'sbx-1', url: 'https://8080-sbx-1.
 const KEY = { apiKey: 'test-e2b-key' };
 
 function setup() {
-  const run = vi.fn().mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
+  // 背景指令回傳的 handle 也是這個物件，所以帶 disconnect
+  const run = vi.fn().mockResolvedValue({ stdout: '', stderr: '', exitCode: 0, disconnect: vi.fn().mockResolvedValue(undefined) });
   const write = vi.fn().mockResolvedValue(undefined);
   const sbx = { sandboxId: 'sbx-new', getHost: (p: number) => `${p}-sbx-new.e2b.app`, trafficAccessToken: 'traffic-tok', commands: { run }, files: { write } };
   const sdk = {
@@ -198,6 +199,24 @@ describe('服務', () => {
     expect(c[2]).toBe(`sudo -n setsid -f agenthub-svc 'runtime' 'node' 'main.js' 'it'\\''s'`);
     expect(run.mock.calls[2][1]).toEqual({ background: true, timeoutMs: 0 });
     expect(c[3]).toContain('/run/agenthub/runtime.pid');
+  });
+
+  // 背景指令的串流一直開著的話，沙盒暫停時 SDK 重連會把它叫醒（12/2 實測：營運腳本跑完前，裝好的每台都多醒 5 分鐘）
+  it('啟動後中斷背景指令的連線（服務照跑），等不到 pid 檔失敗時也中斷', async () => {
+    const { run, host } = setup();
+    const disconnect = vi.fn().mockResolvedValue(undefined);
+    run.mockImplementation(async (_cmd: string, opts?: { background?: boolean }) =>
+      opts?.background ? { disconnect } : { stdout: '', stderr: '', exitCode: 0 });
+    await host.startService(machine, { name: 'runtime', cmd: 'node', args: [] });
+    expect(disconnect).toHaveBeenCalledTimes(1);
+
+    run.mockImplementation(async (cmd: string, opts?: { background?: boolean }) => {
+      if (opts?.background) return { disconnect };
+      if (cmd.includes('.pid ]')) throw new CommandExitError({ stdout: '', stderr: '服務 runtime 沒有啟動', exitCode: 1, error: 'x' });
+      return { stdout: '', stderr: '', exitCode: 0 };
+    });
+    await expect(host.startService(machine, { name: 'runtime', cmd: 'node', args: [] })).rejects.toThrow('沒有啟動');
+    expect(disconnect).toHaveBeenCalledTimes(2);
   });
 
   it('stop 失敗（找不到程序群組）要丟錯，不啟動新的', async () => {
