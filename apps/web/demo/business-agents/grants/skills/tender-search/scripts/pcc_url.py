@@ -18,19 +18,36 @@ NOTICE_TYPES = {"招標公告": "TENDER_DECLARATION", "公開徵求": "SEARCH_AP
 AWARD_MAX_DAYS = 186
 
 
+def date_range(start, end):
+    """起訖要同時有或同時沒有，日期要存在、開始不晚於結束；回傳天數（沒給日期回傳 None）。"""
+    if not (start or end):
+        return None
+    if not (start and end):
+        raise SystemExit("日期要同時給 --start 與 --end（西元 YYYY/MM/DD），或都不給")
+    try:
+        days = (dt.datetime.strptime(end, "%Y/%m/%d") - dt.datetime.strptime(start, "%Y/%m/%d")).days
+    except ValueError:
+        raise SystemExit(f"日期格式要用西元 YYYY/MM/DD，而且要是存在的日期（收到 {start}、{end}）") from None
+    if days < 0:
+        raise SystemExit("開始日不能晚於結束日")
+    return days
+
+
 def tender_url(keyword="", org="", way="全部", notice="招標公告", start="", end=""):
     p = {"pageSize": 50, "firstSearch": "true", "searchType": "basic", "isBinding": "N", "isLogIn": "N", "level_1": "on",
          "orgName": org, "tenderName": keyword, "tenderType": NOTICE_TYPES[notice], "tenderWay": TENDER_WAYS[way],
          "dateType": "isNow"}
-    if start and end:
+    if date_range(start, end) is not None:
         p.update(dateType="isDate", tenderStartDate=start, tenderEndDate=end)
     return f"{BASE}/basic/readTenderBasic?{urlencode(p)}"
 
 
 def award_url(keyword="", org="", vendor="", start="", end=""):
-    days = (dt.datetime.strptime(end, "%Y/%m/%d") - dt.datetime.strptime(start, "%Y/%m/%d")).days
-    if not 0 <= days <= AWARD_MAX_DAYS:
-        raise SystemExit(f"決標公告日期一次最多查 {AWARD_MAX_DAYS} 天，而且開始日不能晚於結束日，請分段查")
+    days = date_range(start, end)
+    if days is None:
+        raise SystemExit("決標查詢要給 --start 與 --end（西元 YYYY/MM/DD）")
+    if days > AWARD_MAX_DAYS:
+        raise SystemExit(f"決標公告日期一次最多查 {AWARD_MAX_DAYS} 天，請分段查")
     p = {"pageSize": 50, "firstSearch": "true", "isQuery": "true", "isBinding": "N", "isLogIn": "N",
          "orgName": org, "tenderName": keyword, "tenderStatus": "TENDER_STATUS_1", "tenderWay": "TENDER_WAY_ALL_DECLARATION",
          "awardAnnounceStartDate": start, "awardAnnounceEndDate": end, "tenderRange": "TENDER_RANGE_ALL",
@@ -52,6 +69,4 @@ if __name__ == "__main__":
     if a.kind == "tender":
         print(tender_url(a.keyword, a.org, a.way, a.notice, a.start, a.end))
     else:
-        if not (a.start and a.end):
-            raise SystemExit("決標查詢要給 --start 與 --end（西元 YYYY/MM/DD）")
         print(award_url(a.keyword, a.org, a.vendor, a.start, a.end))

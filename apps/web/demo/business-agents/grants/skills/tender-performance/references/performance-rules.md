@@ -73,8 +73,11 @@
 ```python
 import datetime as dt
 notice = dt.date(2026, 12, 2)                      # 接獲通知日
-print("異議最晚：", notice + dt.timedelta(days=20))  # 次日起算 20 日
+last = notice + dt.timedelta(days=20)              # 次日起算第 20 日
+print("異議期間末日：", last)                       # 2026-12-22（星期二）
 ```
+
+末日是星期日、國定假日或其他休息日延到次一日，星期六延到下星期一上午（行政程序法第 48 條第 4 項）；用 `taiwan_holidays__count_workdays` 查末日是不是辦公日。實務上提早以書面送出並留下送達證明。
 
 ## 出處
 

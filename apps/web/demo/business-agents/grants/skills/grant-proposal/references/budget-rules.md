@@ -4,7 +4,7 @@
 
 ## 一、共通原則
 
-- **補助款不超過計畫總經費 50%**（補助辦法第 9 條），且 **補助款 ≦ 自籌款 ≦ 實收資本額**（SBIR、SIIR、企業跨域研發補助須知）。
+- **補助款不超過計畫總經費 50%**（補助辦法第 9 條），且 **補助款 ≦ 自籌款**；自籌款原則上不超過實收資本額（SBIR 超過時要提出財務規劃證明，企業跨域研發補助與 SIIR 不能超過；見 grant-matching 的 eligibility.md 第四節）。
 - 只編與計畫直接相關、在計畫執行期間內發生的費用；經費要專款專用。
 - 各科目金額不含營業稅（SBIR 附件 C 多個科目明定）。
 - 數字前後一致：經費總表、各科目明細、人月數、進度表、查核點。
@@ -48,7 +48,9 @@ items = {                                 # 單位：元，總經費（補助款
 grant = 3_000_000                         # 申請補助款
 total = sum(items.values())
 self_fund = total - grant
-assert grant <= self_fund <= capital, "要符合 補助款 ≦ 自籌款 ≦ 實收資本額"
+assert grant <= self_fund, "補助款不能超過自籌款"
+if self_fund > capital:
+    print("自籌款超過實收資本額：SBIR 要附財務規劃證明，其他方案多半不接受")
 limits = {"人事費": 0.60, "消耗性器材及原材料費": 0.25, "技術移轉及委託費": 0.60}   # SBIR，占總經費
 for k, v in items.items():
     pct = v / total

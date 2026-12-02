@@ -86,7 +86,7 @@ const AGENTS: Record<string, AgentSpec> = {
     noticeMentions: [
       'anthropics/knowledge-work-plugins', 'Apache License 2.0', 'ConquestCapital/bid-manager-rfp-skills',
       'Openclaw-Metis/rfp-architect', 'x0c/tech-proposal-writing-skill', 'serzh261/proposal-writing-skill',
-      'greenQQQ/bidding-radar-concept', 'MIT',
+      'greenQQQ/bidding-radar-concept', 'msitarzewski/agency-agents', 'MIT',
     ],
   },
   marketing: {
