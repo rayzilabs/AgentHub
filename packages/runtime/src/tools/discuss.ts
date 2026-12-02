@@ -225,7 +225,7 @@ export function conveneDiscussionTool(opts: {
     description:
       '召開主持人式討論：多位顧問就同一題目來回討論。第 1 輪各自獨立發言，之後輪流回應並標記立場；全部同意或達到輪數上限時結束，回傳完整討論紀錄。需要跨專業權衡時使用。',
     inputSchema: z.object({
-      topic: z.string().min(1).describe('討論題目，寫清楚背景與要決定的事'),
+      topic: z.string().min(1).describe('討論題目，寫清楚背景與要決定的事。顧問看不到對話與之前的回覆，需要的內容要寫進題目'),
       participant_ids: z.array(z.enum(ids)).min(2).describe('參與討論的顧問 id'),
       max_rounds: z.number().int().min(1).max(MAX_ROUNDS).default(MAX_ROUNDS),
     }),

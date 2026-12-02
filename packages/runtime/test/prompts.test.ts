@@ -27,6 +27,12 @@ describe('主管 prompt 的分工規則', () => {
   it('回覆不可加入顧問沒有提供的數字', () => {
     expect(text).toContain('不要自行補上');
   });
+
+  it('顧問看不到對話，修改之前的內容時要把原文與要保留的部分貼進任務', () => {
+    expect(text).toContain('顧問看不到你和使用者的對話');
+    expect(text).toContain('把要修改的原文完整貼進任務說明');
+    expect(text).toContain('使用者要求保留的部分');
+  });
 });
 
 describe('顧問 prompt', () => {

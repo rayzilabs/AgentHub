@@ -70,7 +70,7 @@ export function assignTaskTool(opts: {
   const ids = opts.consultants.map((c) => c.id) as [string, ...string[]];
 
   return tool({
-    description: '把任務交給一位顧問執行，拿回他的結果。任務說明要寫清楚背景與要交付的內容。',
+    description: '把任務交給一位顧問執行，拿回他的結果。顧問只看得到任務說明，看不到對話與之前的回覆：要寫清楚背景與要交付的內容，修改之前的內容時把原文完整貼上。',
     inputSchema: z.object({
       consultant_id: z.enum(ids).describe('顧問的 id'),
       task: z.string().min(1).describe('交給顧問的任務說明'),
