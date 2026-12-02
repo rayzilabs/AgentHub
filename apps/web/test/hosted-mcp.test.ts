@@ -118,16 +118,16 @@ describe('代管版本：建立與部署', () => {
     await expectStatus(createVersion(db, creator.id, t.id, 'fin'), 409, '已發布 3 個版本，請先下架沒有專案使用的舊版本');
   });
 
-  it('創作者的代管 Sprite 已有 10 台：409（retired 與沒有 Sprite 的不算）', async () => {
+  it('創作者的代管機器已有 20 台：409（retired 與沒有機器的不算）', async () => {
     const creator = await seedUser(db);
     const full = await hostedTemplate(creator.id);
-    for (let n = 1; n <= 9; n++) await insertVersion(full.id, n, 'failed', { sprite_name: `agenthub-mcp-x${n}` });
-    await insertVersion(full.id, 10, 'retired', { sprite_name: 'agenthub-mcp-x10' });
-    await insertVersion(full.id, 11, 'failed');
+    for (let n = 1; n <= 19; n++) await insertVersion(full.id, n, 'failed', { sprite_name: `agenthub-mcp-x${n}` });
+    await insertVersion(full.id, 20, 'retired', { sprite_name: 'agenthub-mcp-x20' });
+    await insertVersion(full.id, 21, 'failed');
     const t = await hostedTemplate(creator.id);
     await createVersion(db, creator.id, t.id, 'fin');
-    await db.from('hosted_mcp_versions').update({ status: 'failed', sprite_name: 'agenthub-mcp-x12' }).eq('template_id', t.id);
-    await expectStatus(createVersion(db, creator.id, t.id, 'fin'), 409, '代管 Sprite 已達 10 台上限');
+    await db.from('hosted_mcp_versions').update({ status: 'failed', sprite_name: 'agenthub-mcp-x22' }).eq('template_id', t.id);
+    await expectStatus(createVersion(db, creator.id, t.id, 'fin'), 409, '代管機器已達 20 台上限');
   });
 });
 

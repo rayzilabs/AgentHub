@@ -9,7 +9,7 @@ import { errorText } from '@/lib/hosts/sprite';
 import type { Db } from '@/lib/supabase/admin';
 import { getEditableTemplate, publishedVersionCount } from './templates';
 
-export const HOSTED_LIMITS = { publishedPerMcp: 3, spritesPerCreator: 10, bundleBytes: MAX_ZIP_BYTES, deployMs: 10 * 60_000 };
+export const HOSTED_LIMITS = { publishedPerMcp: 3, spritesPerCreator: 20, bundleBytes: MAX_ZIP_BYTES, deployMs: 10 * 60_000 };
 
 export const HOSTED_BUCKET = 'mcp-bundles';
 /** Supabase 簽名上傳網址的有效期；超過還沒上傳的版本視為放棄 */
@@ -191,7 +191,7 @@ export async function createVersion(
     .or('status.in.(pending,deploying),and(sprite_name.not.is.null,status.neq.retired)');
   if (countError) throw countError;
   if ((count ?? 0) >= HOSTED_LIMITS.spritesPerCreator) {
-    throw new HttpError(409, `代管 Sprite 已達 ${HOSTED_LIMITS.spritesPerCreator} 台上限`);
+    throw new HttpError(409, `代管機器已達 ${HOSTED_LIMITS.spritesPerCreator} 台上限`);
   }
 
   const version = Math.max(0, ...rows.map((r) => r.version as number)) + 1;
