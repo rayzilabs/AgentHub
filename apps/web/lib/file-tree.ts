@@ -5,7 +5,10 @@ export const UPLOAD_FOLDER_NAME = '我上傳的';
 
 export type TreeNode = { folder: FolderRow; folders: TreeNode[]; files: FileRow[] };
 
-export const formatSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+/** 卡片上直接預覽的圖片：只收瀏覽器能直接顯示的點陣圖，不含 SVG（顧問寫的 SVG 不經檢查就顯示沒有必要） */
+export const isImageFile = (name: string) => /\.(png|jpe?g|gif|webp)$/i.test(name);
+
+export const formatSize =(bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
 /** 根層資料夾，「我上傳的」排第一，其餘依名稱 */
 export function buildTree({ folders, files }: ProjectTree): TreeNode[] {

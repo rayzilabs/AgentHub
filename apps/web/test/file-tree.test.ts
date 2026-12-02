@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ancestorFolderIds, buildTree, descendantFolderIds, folderPath, formatSize } from '@/lib/file-tree';
+import { ancestorFolderIds, buildTree, descendantFolderIds, folderPath, formatSize, isImageFile } from '@/lib/file-tree';
 import type { FileRow, FolderRow, ProjectTree } from '@/lib/services/files';
 
 const folder = (id: string, name: string, parent_id: string | null = null): FolderRow => ({ id, name, parent_id });
@@ -19,6 +19,11 @@ const tree: ProjectTree = {
 };
 
 describe('file-tree', () => {
+  it('isImageFile 只認瀏覽器能直接顯示的點陣圖（不分大小寫）', () => {
+    for (const name of ['TXO期限結構_2026-12-02.png', 'a.JPG', 'b.jpeg', 'c.gif', 'd.webp']) expect(isImageFile(name)).toBe(true);
+    for (const name of ['週報.docx', 'chart.svg', 'png', 'data.png.csv', 'noext']) expect(isImageFile(name)).toBe(false);
+  });
+
   it('buildTree 把「我上傳的」排第一、子資料夾與檔案掛對位置', () => {
     const roots = buildTree(tree);
     expect(roots.map((n) => n.folder.name)).toEqual(['我上傳的', 'ETF 資金流顧問', '債券顧問']);
