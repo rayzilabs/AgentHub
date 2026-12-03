@@ -34,6 +34,15 @@ describe('政府補助與標案顧問', () => {
     expect(files['grants-setup/SKILL.md']).toContain('不是舊名「青年創業及啟動金貸款」');
   });
 
+  // 2026-12-03 第三次重跑：prompt 規則擋不住，比對表的額度欄空著時模型仍在括號裡補估計值，改成資料表直接寫死、輸出表只准抄原文
+  it('地方型 SBIR 在目錄裡不列額度，比對表的額度與受理期間只抄目錄原文', () => {
+    const programs = files['grant-matching/references/programs.md'];
+    expect(programs).toContain('依各縣市當年度須知（本表不列）');
+    expect(programs).not.toContain('臺中');
+    expect(programs).not.toMatch(/多數每年上半年受理/);
+    expect(files['grant-matching/SKILL.md']).toContain('只能抄 `programs.md` 該列原文');
+  });
+
   // Codex 複查 61e4562：設定訪談叫其他 skill 直接套「補助款 ≦ 自籌款 ≦ 實收資本額」，會漏掉 SBIR 的財務規劃證明例外
   it('設定訪談不直接套自籌款上限，改依方案查 eligibility 第四節', () => {
     const setup = files['grants-setup/SKILL.md'];
