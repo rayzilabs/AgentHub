@@ -28,6 +28,13 @@ describe('政府補助與標案顧問', () => {
     expect(files['grants-setup/SKILL.md']).toContain('不寫額度、比例、期限');
   });
 
+  // Codex 複查 61e4562：設定訪談叫其他 skill 直接套「補助款 ≦ 自籌款 ≦ 實收資本額」，會漏掉 SBIR 的財務規劃證明例外
+  it('設定訪談不直接套自籌款上限，改依方案查 eligibility 第四節', () => {
+    const setup = files['grants-setup/SKILL.md'];
+    expect(setup).not.toMatch(/直接算「補助款/);
+    expect(setup).toContain('${CLAUDE_SKILL_DIR}/../grant-matching/references/eligibility.md');
+  });
+
   it('skill 與 references 引用的檔案都在 zip 裡（含 ../ 跨 skill 引用）', () => {
     for (const [path, text] of Object.entries(files)) {
       const skill = path.split('/')[0];
