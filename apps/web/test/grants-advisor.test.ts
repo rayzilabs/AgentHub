@@ -28,6 +28,12 @@ describe('政府補助與標案顧問', () => {
     expect(files['grants-setup/SKILL.md']).toContain('不寫額度、比例、期限');
   });
 
+  // 2026-12-03 修正後重跑：查不到額度時改用「通常約 50～100 萬」「通常 3～5 月受理」帶過，設定訪談仍用貸款舊名
+  it('不用「通常」「約」補估計值，設定訪談用方案現行名稱', () => {
+    expect(grants.input.system_prompt).toContain('也不能用「通常」「約」「一般」補估計值');
+    expect(files['grants-setup/SKILL.md']).toContain('不是舊名「青年創業及啟動金貸款」');
+  });
+
   // Codex 複查 61e4562：設定訪談叫其他 skill 直接套「補助款 ≦ 自籌款 ≦ 實收資本額」，會漏掉 SBIR 的財務規劃證明例外
   it('設定訪談不直接套自籌款上限，改依方案查 eligibility 第四節', () => {
     const setup = files['grants-setup/SKILL.md'];
