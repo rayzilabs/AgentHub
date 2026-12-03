@@ -96,6 +96,13 @@ class PlatformToken(unittest.TestCase):
         self.assertEqual(self.post(self.token(iss="http://other-platform")).status_code, 401)
         self.assertEqual(self.post(self.token(exp=int(time.time()) - 600)).status_code, 401)
 
+    def test_forged_signature_or_missing_claim_is_401(self):
+        other = ec.generate_private_key(ec.SECP256R1())
+        claims = {"iss": server.PLATFORM_URL, "aud": server.MCP_URL, "sub": "project-1", "exp": int(time.time()) + 300}
+        self.assertEqual(self.post(jwt.encode(claims, other, algorithm="ES256", headers={"kid": "test"})).status_code, 401)
+        no_sub = {k: v for k, v in claims.items() if k != "sub"}
+        self.assertEqual(self.post(jwt.encode(no_sub, self.key, algorithm="ES256", headers={"kid": "test"})).status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main()

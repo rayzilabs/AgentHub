@@ -58,15 +58,18 @@ def fetch(api_id: str, filter_expr: str, top: int = 50):
     request = urllib.request.Request(f"{BASE}{api_id}?{query}", headers={"User-Agent": "agenthub-taiwan-company/1.0"})
     try:
         with urllib.request.urlopen(request, timeout=20, context=_SSL) as response:
-            body = response.read().decode("utf-8")
+            raw = response.read()
     except OSError as e:
         raise GcisError(f"經濟部商工登記 API 暫時連不上（{e}），請稍後再查，或請使用者到 {VERIFY_URL} 查詢") from e
-    if not body.strip():
+    if not raw.strip():
         return []
     try:
-        return json.loads(body)
-    except json.JSONDecodeError as e:
-        raise GcisError(f"經濟部商工登記 API 回傳的不是資料：{body[:80]}") from e
+        rows = json.loads(raw.decode("utf-8"))
+    except ValueError as e:  # 含 UnicodeDecodeError 與 JSONDecodeError
+        raise GcisError(f"經濟部商工登記 API 回傳的不是資料，請稍後再查，或請使用者到 {VERIFY_URL} 查詢") from e
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise GcisError(f"經濟部商工登記 API 回傳的格式不對（可能在維護），請稍後再查，或請使用者到 {VERIFY_URL} 查詢")
+    return rows
 
 
 def _items(rows, key):

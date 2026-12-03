@@ -1,5 +1,6 @@
 """gcis.py 的測試：不連網，用固定的經濟部商工登記 API 回應（2026-12-02 實際查到的格式）。
 執行：在 taiwan-company 目錄 `python -m unittest discover -s tests`"""
+import io
 import unittest
 
 import gcis
@@ -146,6 +147,49 @@ class ApiErrors(unittest.TestCase):
         api = FakeApi({ENTITY: gcis.GcisError("經濟部商工登記 API 暫時連不上")})
         with self.assertRaises(gcis.GcisError):
             gcis.lookup_ubn("22099131", api)
+
+
+class FakeResponse(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class Fetch(unittest.TestCase):
+    """fetch 本身的錯誤處理：換掉 urlopen，不連網。"""
+
+    def setUp(self):
+        self.orig = gcis.urllib.request.urlopen
+
+    def tearDown(self):
+        gcis.urllib.request.urlopen = self.orig
+
+    def respond(self, body):
+        gcis.urllib.request.urlopen = lambda *a, **kw: FakeResponse(body)
+
+    def test_list_of_rows_passes_through(self):
+        self.respond('[{"TYPE": "公司", "exist": "Y"}]'.encode("utf-8"))
+        self.assertEqual(gcis.fetch(gcis.ENTITY, "NO eq 22099131"), [{"TYPE": "公司", "exist": "Y"}])
+
+    def test_empty_body_is_no_rows(self):
+        self.respond(b"  ")
+        self.assertEqual(gcis.fetch(gcis.ENTITY, "NO eq 22099131"), [])
+
+    def test_bad_bodies_become_gcis_error(self):
+        # 非 JSON、非 UTF-8、JSON 但不是資料列（例如維護中的錯誤物件）都要轉成看得懂的錯誤，不能變成 AttributeError
+        for body in [b"<html>maintenance</html>", "維護中".encode("big5"), b'{"error": "maintenance"}', b'["a", "b"]']:
+            self.respond(body)
+            with self.assertRaises(gcis.GcisError, msg=body):
+                gcis.fetch(gcis.ENTITY, "NO eq 22099131")
+
+    def test_network_error_becomes_gcis_error(self):
+        def down(*_a, **_kw):
+            raise gcis.urllib.error.URLError("timed out")
+        gcis.urllib.request.urlopen = down
+        with self.assertRaises(gcis.GcisError):
+            gcis.fetch(gcis.ENTITY, "NO eq 22099131")
 
 
 if __name__ == "__main__":
