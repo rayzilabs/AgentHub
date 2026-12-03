@@ -22,6 +22,12 @@ describe('政府補助與標案顧問', () => {
     for (const s of parseSkillsZip(grants.skillsZip)) expect(s.description, s.name).toMatch(/時用|用：/);
   });
 
+  // 2026-12-03 正式站驗收：設定訪談的「建議方向」與地方方案憑印象補了錯的額度與電話
+  it('金額、期限、電話只能來自參考資料、MCP 或使用者文件，設定訪談不寫額度', () => {
+    expect(grants.input.system_prompt).toContain('不能憑印象補');
+    expect(files['grants-setup/SKILL.md']).toContain('不寫額度、比例、期限');
+  });
+
   it('skill 與 references 引用的檔案都在 zip 裡（含 ../ 跨 skill 引用）', () => {
     for (const [path, text] of Object.entries(files)) {
       const skill = path.split('/')[0];

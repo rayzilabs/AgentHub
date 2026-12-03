@@ -97,7 +97,7 @@
 | 新北市鼓勵廠商國內外參展補助（116 年度） | 新北市政府經濟發展局 | 新創圓夢網 | 參展拓銷 | https://startup.sme.gov.tw/home/modules/funding/detail/index.php?sId=218 |
 | 桃園市補助產業媒合會議及展覽活動計畫 | 桃園市政府經濟發展局 | 116 年度 115/11/2～11/30 受理（新創圓夢網），已截止 | 對象為法人、學校、人民團體 | https://startup.sme.gov.tw/home/modules/funding/detail/index.php?sId=245 |
 
-其他縣市：到新創圓夢網「各縣市資源地圖」https://startup.sme.gov.tw/ 或該縣市經發局網站查。
+其他縣市：到新創圓夢網「各縣市資源地圖」https://startup.sme.gov.tw/ 或該縣市經發局網站查。**上表沒寫額度的縣市（例如臺中市地方型 SBIR），回答時不要寫金額或聯絡電話**，請使用者看該縣市當年度須知。
 
 ## 三、人才與訓練（勞動部勞動力發展署）
 
