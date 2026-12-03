@@ -97,6 +97,14 @@ describe('營所稅（cit.py）', () => {
     expect(cit('provisional', '--first-half-income', '300000').provisional_tax).toBe(60000);
   });
 
+  it.each([
+    [3999, 1999, true],
+    [4000, 2000, true],
+    [4002, 2001, false],
+  ])('暫繳：上年度稅額 %i 的一半是 %i，2,000 元以下免辦（98 年度起）→ exempt %s', (last, tax, exempt) => {
+    expect(cit('provisional', '--last-year-tax', String(last))).toMatchObject({ provisional_tax: tax, exempt });
+  });
+
   it('未分配盈餘加徵 5%（第 66-9 條，107 年度起）', () => {
     expect(cit('undistributed', '--amount', '1000000').tax).toBe(50000);
   });
@@ -126,14 +134,19 @@ describe('非薪資扣繳與補充保費（withholding.py）', () => {
     ['professional', 50000, [], 5000, 1055, 43945],
     ['professional', 20000, [], 0, 422, 19578], // 稅額剛好 2,000 免扣（扣繳率標準第 13 條）；補充保費剛好達 2 萬門檻
     ['professional', 19999, [], 0, 0, 19999],
-    ['professional', 100000, ['--non-resident'], 20000, 0, 80000], // 非居住者沒有 2,000 免扣，也不是健保對象
-    ['author', 5000, ['--non-resident'], 0, 0, 5000], // 非居住者稿費、講演鐘點費每次 5,000 以下免扣
-    ['author', 5001, ['--non-resident'], 1000, 0, 4001],
+    ['professional', 100000, ['--non-resident', '--no-nhi'], 20000, 0, 80000], // 非居住者沒有 2,000 免扣
+    ['author', 5000, ['--non-resident', '--no-nhi'], 0, 0, 5000], // 非居住者稿費、講演鐘點費每次 5,000 以下免扣
+    ['author', 5001, ['--non-resident', '--no-nhi'], 1000, 0, 4001],
     ['author', 20010, [], 2001, 422, 17587],
+    // 稅款角以下免收（稅款解繳作業辦法第 5 條）：20,009 的 10% 是 2,000.9 → 2,000，仍免扣；補充保費才四捨五入
+    ['rent', 20009, [], 0, 422, 19587],
+    ['rent', 30005, [], 3000, 633, 26372],
     ['rent', 600000, [], 60000, 12660, 527340], // 健保署算例：一次付 6 個月租金
     ['interest', 25000, [], 2500, 528, 21972],
     ['dividend', 30000, [], 0, 633, 29367], // 居住者股利不扣稅（併入綜所稅），仍扣補充保費
-    ['dividend', 30000, ['--non-resident'], 6300, 0, 23700],
+    ['dividend', 30000, ['--non-resident', '--no-nhi'], 6300, 0, 23700],
+    // 補充保費看健保投保資格、不看稅法居住者：在台受僱已投保但未滿 183 天，股利照扣（辦法第 4 條第 2 項第 6 款反面）
+    ['dividend', 30000, ['--non-resident', '--nhi-insured'], 6300, 633, 23067],
     ['royalty', 50000, [], 5000, 0, 45000], // 權利金不在補充保費的六類所得
     ['professional', 50000, ['--no-nhi'], 5000, 0, 45000], // 有職業工會投保證明，免扣補充保費
     ['other', 30000, [], 0, 0, 30000], // 其他所得（92）不扣繳、不扣補充保費，只列單申報免扣繳憑單
@@ -142,15 +155,24 @@ describe('非薪資扣繳與補充保費（withholding.py）', () => {
   });
 
   it('稅款與補充保費由公司負擔：回推給付總額，扣完剛好是對方要拿的錢', () => {
-    // 45,000 ÷（1 − 10% − 2.11%）≒ 51,200.5；給付 51,200 時稅 5,120、補充保費 1,080，實拿 45,000
-    expect(w('--type', 'professional', '--net', '45000')).toMatchObject({ gross: 51200, tax: 5120, nhi: 1080, net: 45000 });
+    // 45,000 ÷（1 − 10% − 2.11%）≒ 51,200.5；給付 51,199 時稅 5,119（角以下免收）、補充保費 1,080，實拿 45,000
+    expect(w('--type', 'professional', '--net', '45000')).toMatchObject({ gross: 51199, tax: 5119, nhi: 1080, net: 45000 });
+    // 超過補充保費 1,000 萬上限：保費固定 211,000，給付 22,456,666 − 稅 2,245,666 − 211,000 剛好 2,000 萬
+    expect(w('--type', 'professional', '--net', '20000000')).toMatchObject({ gross: 22456666, tax: 2245666, nhi: 211000, net: 20000000 });
     // 低到不用扣的，給付總額就是實拿
     expect(w('--type', 'professional', '--net', '15000')).toMatchObject({ gross: 15000, tax: 0, nhi: 0 });
   });
 
-  it('期限：稅款次月 10 日、補充保費次月底；非居住者代扣之日起 10 日內（未含假日順延）', () => {
+  it('期限：稅款次月 10 日、補充保費次月底；非居住者代扣當天算第 1 天的 10 日內（未含末日順延）', () => {
     expect(w('--type', 'rent', '--amount', '30000', '--paid-on', '2026-12-15')).toMatchObject({ tax_due: '2027-01-10', nhi_due: '2027-01-31' });
-    expect(w('--type', 'professional', '--amount', '30000', '--non-resident', '--paid-on', '2026-12-15').tax_due).toBe('2026-12-25');
+    const nonResident = ['--type', 'professional', '--amount', '30000', '--non-resident', '--no-nhi'];
+    expect(w(...nonResident, '--paid-on', '2026-12-15')).toMatchObject({ tax_due: '2026-12-24', holiday_window: { from: '2026-12-15', to: '2026-12-24' } });
+    // 國稅局例題：115/2/13 代扣，2/13～2/22 遇春節連假，延長 5 日（所得稅法第 92 條第 2 項）
+    expect(w(...nonResident, '--paid-on', '2026-02-13', '--long-holiday').tax_due).toBe('2026-02-27');
+  });
+
+  it('非居住者的六類所得沒說健保資格就停下來問，不拿稅法居住者身分代替', () => {
+    expect(pyError('withholding/scripts/withholding.py', ['--type', 'dividend', '--amount', '30000', '--non-resident'])).toMatch(/健保保險對象/);
   });
 
   it('不認得的類別給中文錯誤，並列出可用的類別', () => {
@@ -169,7 +191,9 @@ describe('申報行事曆（deadlines.py）', () => {
     expect(has(list, '2027-11-15', '營業稅')).toBe(true);
     expect(has(list, '2027-01-31', '扣繳憑單')).toBe(true);
     expect(has(list, '2027-02-10', '填發')).toBe(true);
-    expect(has(list, '2027-05-31', '結算申報')).toBe(true);
+    expect(has(list, '2027-05-31', '2026 年度營利事業所得稅結算申報')).toBe(true);
+    // 未分配盈餘在所得年度結算申報的次年申報（第 102-2 條）：2027 年申報的是 2025 年度
+    expect(has(list, '2027-05-31', '2025 年度未分配盈餘')).toBe(true);
     expect(has(list, '2027-09-30', '暫繳')).toBe(true);
     // 交給 taiwan_holidays__add_workdays（from＝前一天、workdays＝1）判斷順延
     expect(list.find((x) => x.date === '2027-01-31')!.check_from).toBe('2027-01-30');
@@ -179,7 +203,14 @@ describe('申報行事曆（deadlines.py）', () => {
     const sole = d('--year', '2027', '--entity', 'sole', '--vat', 'small');
     expect(sole.some((x) => x.item.includes('暫繳'))).toBe(false);
     expect(sole.some((x) => x.item.includes('401'))).toBe(false);
-    expect(has(sole, '2027-05-31', '結算申報')).toBe(true);
+    expect(sole.some((x) => x.item.includes('未分配盈餘'))).toBe(false);
+  });
+
+  it('小規模行號免辦營所稅結算申報，改提醒資本主申報綜所稅（第 71 條第 2 項但書）；一般行號仍要申報', () => {
+    const small = d('--year', '2027', '--entity', 'sole', '--vat', 'small');
+    expect(small.some((x) => x.item.includes('營利事業所得稅結算申報'))).toBe(false);
+    expect(has(small, '2027-05-31', '綜合所得稅')).toBe(true);
+    expect(has(d('--year', '2027', '--entity', 'sole', '--vat', 'regular'), '2027-05-31', '營利事業所得稅結算申報')).toBe(true);
   });
 
   it('零稅率按月申報：每月 15 日', () => {

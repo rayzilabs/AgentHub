@@ -13,6 +13,7 @@
 - 暫繳：上年度結算應納稅額的二分之一；公司組織使用藍色申報書或經會計師簽證者，可以改用當年度前六個月
   營業收入試算前半年所得額，按當年度稅率計算（第 67 條）。獨資、合夥與小規模營利事業不用暫繳（第 69 條）。
   前半年試算的算法：前半年所得額 × 2 依第 5 條算出全年稅額，再取二分之一。元以下捨去。
+  按上年度稅額一半計算的暫繳稅額在 2,000 元以下者，98 年度起免辦暫繳（財政部稅務入口網營所稅問答）。
 - 未分配盈餘：107 年度起加徵 5％（第 66-9 條）；未分配盈餘的計算（減除項目）請會計師確認後再帶入。
 - 交際費：依進貨、銷貨、運輸、勞務四類分級累計，使用藍色申報書的限度較高；外銷結匯收入另得在 2％
   內列支特別交際應酬費（第 37 條，查核準則第 80 條）。
@@ -23,6 +24,7 @@ from decimal import ROUND_FLOOR, Decimal
 
 EXEMPT = 120_000
 RATE = Decimal("0.2")
+PROVISIONAL_EXEMPT = 2_000
 
 # 第 37 條：(級距上限, 一般申報千分比, 藍色申報書千分比)，級距以全年金額累計
 BRACKETS = {
@@ -54,8 +56,11 @@ def income_tax(income: int) -> dict:
 def provisional(last_year_tax=None, first_half_income=None) -> dict:
     if last_year_tax is not None:
         tax = floor_yuan(Decimal(last_year_tax) / 2)
-        return {"method": "上年度結算應納稅額 ÷ 2", "provisional_tax": tax,
-                "steps": [f"{last_year_tax:,} ÷ 2 = {tax:,}"]}
+        r = {"method": "上年度結算應納稅額 ÷ 2", "provisional_tax": tax, "exempt": tax <= PROVISIONAL_EXEMPT,
+             "steps": [f"{last_year_tax:,} ÷ 2 = {tax:,}"]}
+        if r["exempt"]:
+            r["steps"].append("暫繳稅額 2,000 元以下，免辦暫繳")
+        return r
     annual = income_tax(first_half_income * 2)["tax"]
     tax = floor_yuan(Decimal(annual) / 2)
     return {"method": "前六個月營業收入試算（限公司組織、藍色申報書或會計師簽證）", "provisional_tax": tax,
