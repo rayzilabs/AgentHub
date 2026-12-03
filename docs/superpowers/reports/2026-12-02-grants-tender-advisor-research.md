@@ -176,6 +176,7 @@ robots.txt 與著作權聲明沒有寫，但伺服器端看起來刻意擋 AI �
 - `apps/web/test/business-agents.test.ts`（共用規則，grants 一筆）與 `grants-advisor.test.ts`（description、跨 skill 引用路徑、`pcc_url.py` 日期驗證、不憑印象補數字的規定）。
 - 2026-12-03 拿雲端測試鎖跑完整 `pnpm test`：web 46 檔 604 項通過；runtime 29 檔 331 項通過、5 項原本就略過。`pnpm typecheck` 通過。
 - Codex 唯讀審查：8 項 P2、1 項 P3 全部成立並修正（main 61e4562）：SBIR 自籌款超過實收資本額的例外、聯盟期程與 Phase 2+ 月數遞減、中小企業員工數以 12 個月平均投保人數為準、期限算法（招標期限標準第 11 條、行政程序法第 48 條）、價格配分 20%～50%、公告金額邊界、「得」字解讀、查詢網址腳本的日期驗證、NOTICE 測試。
+- Codex 複查 61e4562：8 項確認修好；自籌款例外還有 1 處殘留（`grants-setup` 叫其他 skill 直接套「補助款 ≦ 自籌款 ≦ 實收資本額」，會把 SBIR 可附財務規劃證明的情況錯限在資本額），改成依方案查 `eligibility.md` 第四節，並加測試（先 RED 再 GREEN）。
 
 ### 正式站驗收（2026-12-03，main 61e4562）
 
