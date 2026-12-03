@@ -26,7 +26,8 @@ import { assignTaskTool } from '../tools/delegate';
 import { conveneDiscussionTool } from '../tools/discuss';
 import { buildConsultantInstructions, buildManagerInstructions } from './prompts';
 
-export const MAX_STEPS = 30;
+/** 只擋失控的迴圈；正常工作由 run-clock 的時間預算收尾（30 步曾讓月報在 13 分鐘前就被切斷） */
+export const MAX_STEPS = 80;
 /** 模型呼叫失敗（多半是尖峰時配額用完）的重試次數；間隔 2、4、8、16、32 秒，撐過約一分鐘的尖峰 */
 export const MODEL_RETRIES = 5;
 

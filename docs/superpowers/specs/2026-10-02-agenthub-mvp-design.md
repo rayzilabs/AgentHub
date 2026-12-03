@@ -307,7 +307,7 @@ packages/runtime/src/
 | system prompt | 創作者的 prompt + 記憶區塊 + skill 清單 + `/shared` 檔案清單 + 工作目錄說明 | 內建主管 prompt + 記憶區塊 + 顧問名單與專長 + 總結格式 |
 | 工具 | `bash`、`read_file`、`write_file`、`remember`、`recall`、它自己的 MCP 工具 | `read_file`、`remember`、`recall`、`assign_task`、`convene_discussion` |
 | 工作目錄 | `/agents/<實例id>/`，可讀寫 `/shared` | 不需要 |
-| 步數上限 | `stopWhen: stepCountIs(30)` | 同左 |
+| 步數上限 | `stopWhen: stepCountIs(80)` | 同左 |
 
 - **skill**：prompt 只列出每個 skill 的名稱和說明，以及 `SKILL.md` 的路徑；agent 需要時再用 `read_file` 讀完整內容（跟 Claude Code 的漸進式載入相同）。
 - **MCP**：用 `@ai-sdk/mcp` 的 `createMCPClient`。
@@ -324,7 +324,7 @@ packages/runtime/src/
 
 - **每串對話同時只能有一個 run**，第二個請求回 409。不同對話串可以同時進行。
 - **安全上限**：
-  - 每個 agent 一次呼叫最多 30 步。
+  - 每個 agent 一次呼叫最多 80 步（2026-12-03 由 30 調高：只擋失控迴圈，正常工作靠 15 分鐘的時間預算收尾）。
   - 討論最多 3 輪。
   - 一個 run 最長 15 分鐘，用 AbortController 中斷。
   - `bash` 單次 120 秒逾時，輸出超過 20 KB 截斷。
