@@ -105,10 +105,13 @@ describe('withFallbacks', () => {
     const fallback = model('b', '不該用到');
     const long = '這是一段要慢慢串流的長回答';
     // 每個字隔 20 毫秒，整段遠超過 50 毫秒的首回應時限
-    const { text, error } = await run(model('a', textTurn(long, 20)), [fallback], 0, { firstResponseMs: 50 });
+    const primary = model('a', textTurn(long, 20));
+    const { text, error } = await run(primary, [fallback], 0, { firstResponseMs: 50 });
     expect(error).toBeUndefined();
     expect(text).toBe(long);
     expect(fallback.doStreamCalls).toHaveLength(0);
+    // mock 不理會中止，所以還要確認時限沒有在串流途中中止請求（真的 Vertex 會被切斷）
+    expect(primary.doStreamCalls[0].abortSignal?.aborted).toBe(false);
   });
 
   it('全部超過首回應時限：丟出說明哪個模型多久沒有回應的錯誤，AI SDK 不再重試', async () => {
@@ -118,6 +121,45 @@ describe('withFallbacks', () => {
     expect(modelErrorText(error)).toBe('模型 b 超過 0.05 秒沒有回應，請稍後再試');
     expect(a.doStreamCalls).toHaveLength(1);
     expect(b.doStreamCalls).toHaveLength(1);
+  });
+
+  it('有模型逾時、最後一個忙線：AI SDK 也不再重試（重試會從主模型再等一輪時限）', async () => {
+    const a = hangingModel('a');
+    const b = model('b', busy(true));
+    const { error } = await run(a, [b], 2, { firstResponseMs: 50 });
+    expect(modelErrorText(error)).toBe('模型 a 超過 0.05 秒沒有回應，請稍後再試');
+    expect(a.doStreamCalls).toHaveLength(1);
+    expect(b.doStreamCalls).toHaveLength(1);
+  });
+
+  it('使用者停止：不換備援，也不記成模型失敗', async () => {
+    const primary = new MockLanguageModelV4({
+      modelId: 'a',
+      doStream: ({ abortSignal }) => new Promise((_, reject) => {
+        abortSignal?.addEventListener('abort', () => reject(new Error('Request was aborted')));
+      }),
+    });
+    const fallback = model('b', '不該用到');
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 10);
+    const result = streamText({
+      model: withFallbacks(primary, [fallback], { firstResponseMs: 1000 }),
+      prompt: '你好', maxRetries: 0, abortSignal: stop.signal,
+    });
+    await Promise.resolve(result.text).catch(() => '');
+    expect(fallback.doStreamCalls).toHaveLength(0);
+    expect(warn).not.toHaveBeenCalledWith(expect.stringMatching(/→|失敗/));
+  });
+
+  it('stream-start 的 warnings 帶到 start-step（補上的 response-metadata 排在它後面）', async () => {
+    const warnings = [{ type: 'other', message: '不支援的參數' }];
+    const withWarnings = { stream: textTurn('好').stream.pipeThrough(new TransformStream({
+      start(c) { c.enqueue({ type: 'stream-start', warnings }); },
+    })) };
+    const result = streamText({ model: withFallbacks(model('a', withWarnings), []), prompt: '你好', maxRetries: 0 });
+    const parts: any[] = [];
+    for await (const p of result.fullStream) parts.push(p);
+    expect(parts.find((p) => p.type === 'start-step')?.warnings).toEqual(warnings);
   });
 
   it('首回應超過慢請求門檻：照常回答，並記下花了多久', async () => {
