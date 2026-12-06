@@ -53,6 +53,29 @@ describe('throttle', () => {
     expect(out.map((o) => o.n)).toEqual([1, 2]);
   });
 
+  it('消費端提早停止、來源還停在取下一個值：不等來源，來源在那之後仍會收尾', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let cleaned = false;
+    async function* stalls() {
+      try {
+        yield 1;
+        yield 2; // 被壓住，由計時送出
+        await gate; // 來源停住，例如在等模型
+        yield 3;
+      } finally {
+        cleaned = true;
+      }
+    }
+    const started = Date.now();
+    for await (const v of throttle(stalls(), 40)) if (v === 2) break;
+    expect(Date.now() - started).toBeLessThan(200);
+    expect(cleaned).toBe(false);
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(cleaned).toBe(true);
+  });
+
   it('來源丟錯時往外拋', async () => {
     async function* failing() {
       yield 1;

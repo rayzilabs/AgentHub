@@ -142,6 +142,26 @@ describe('connectMcpServers', () => {
     expect(await handle.tools.vix__history.execute!({}, opts)).toEqual({ content: [{ type: 'text', text: 'ok' }] });
   });
 
+  it('使用者停止時中止工具請求，錯誤是原本的中止而不是逾時', async () => {
+    let aborted = false;
+    const fakeConnect = (async () => ({
+      tools: async () => ({
+        snapshot: {
+          execute: (_input: unknown, { abortSignal }: { abortSignal: AbortSignal }) => new Promise((_, reject) => {
+            abortSignal.addEventListener('abort', () => { aborted = true; reject(new Error('Request was aborted')); });
+          }),
+        },
+      }),
+      close: async () => {},
+    })) as unknown as typeof createMCPClient;
+    const handle = await connectMcpServers(
+      [{ name: 'vix', transport: 'http', url: 'https://mcp.example.com' }], {}, '/tmp', createSandbox(),
+      { connect: fakeConnect, callTimeoutMs: 1000 },
+    );
+    await expect(handle.tools.vix__snapshot.execute!({}, { ...opts, abortSignal: AbortSignal.timeout(10) })).rejects.toThrow('Request was aborted');
+    expect(aborted).toBe(true);
+  });
+
   it('連線逾時後才連上的 client 會被關掉，不會外洩', async () => {
     let closed = false;
     const slowConnect = (async () => {
