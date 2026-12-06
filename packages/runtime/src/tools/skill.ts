@@ -34,12 +34,14 @@ export function expandSkill(body: string, o: { dir: string; args: string }): str
   return /\$ARGUMENTS/.test(body) || !o.args ? expanded : `${expanded}\n\nARGUMENTS: ${o.args}`;
 }
 
-async function runCommands(text: string, sandbox: Sandbox, dir: string, timeoutMs: number): Promise<string> {
+async function runCommands(text: string, sandbox: Sandbox, dir: string, timeoutMs: number, abortSignal?: AbortSignal): Promise<string> {
   let out = '';
   let last = 0;
   for (const m of text.matchAll(COMMAND)) {
-    const r = await runBash(sandbox, m[1], dir, timeoutMs);
-    const result = r.timedOut ? '[指令失敗：逾時]' : r.exitCode !== 0 ? `[指令失敗：結束碼 ${r.exitCode}]` : r.output.trim();
+    const r = await runBash(sandbox, m[1], dir, timeoutMs, abortSignal);
+    const result = r.timedOut ? '[指令失敗：逾時]'
+      : abortSignal?.aborted ? '[指令失敗：已中止]'
+      : r.exitCode !== 0 ? `[指令失敗：結束碼 ${r.exitCode}]` : r.output.trim();
     out += text.slice(last, m.index) + result;
     last = m.index + m[0].length;
   }
@@ -53,6 +55,7 @@ export async function loadSkill(o: {
   name: string;
   args?: string;
   commandTimeoutMs?: number;
+  abortSignal?: AbortSignal;
 }): Promise<{ content: string } | { error: string }> {
   const skill = o.skills.find((s) => s.name === o.name);
   if (!skill) return { error: `找不到 skill「${o.name}」。可用的 skills：${o.skills.map((s) => s.name).join('、')}` };
@@ -67,7 +70,7 @@ export async function loadSkill(o: {
   const body = raw.replace(FRONTMATTER, '').replace(/^(\r?\n)+/, '');
   const expanded = expandSkill(body, { dir, args: o.args ?? '' });
   // 指令在參數替換之後執行（與 Claude Code 相同），以顧問的沙盒帳號在 skill 資料夾裡跑
-  const text = await runCommands(expanded, o.sandbox, dir, o.commandTimeoutMs ?? SKILL_COMMAND_TIMEOUT_MS);
+  const text = await runCommands(expanded, o.sandbox, dir, o.commandTimeoutMs ?? SKILL_COMMAND_TIMEOUT_MS, o.abortSignal);
   return { content: truncate(`這個 skill 的資料夾：${dir}（SKILL.md 裡的相對路徑都以這裡為準）\n\n${text}`, SKILL_OUTPUT_LIMIT) };
 }
 
@@ -79,6 +82,6 @@ export function skillTool(o: { skills: SkillMeta[]; skillsDir: string; sandbox: 
       name: z.string().describe('skill 名稱，照「你的 skills」列出的寫'),
       args: z.string().optional().describe('選填：交給 skill 的參數，例如公司名稱或檔名'),
     }),
-    execute: ({ name, args }) => loadSkill({ ...o, name, args }),
+    execute: ({ name, args }, { abortSignal }) => loadSkill({ ...o, name, args, abortSignal }),
   });
 }
