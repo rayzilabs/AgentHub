@@ -99,6 +99,15 @@ describe('loadSkill', () => {
     expect(r.content).toContain('A [指令失敗：已中止] B');
   });
 
+  it('run 已中止：剩下的 !`指令` 不再開程序', async () => {
+    const skillsDir = await skillsFixture({ 'bad/SKILL.md': md('bad', 'A !`echo 1` B !`echo 2`') });
+    let spawned = 0;
+    const counting = { ...local, spawn: (...a: Parameters<typeof local.spawn>) => { spawned++; return local.spawn(...a); } };
+    const r = (await loadSkill({ skills, skillsDir, sandbox: counting, name: 'bad', abortSignal: AbortSignal.abort() })) as { content: string };
+    expect(r.content).toContain('A [指令失敗：已中止] B [指令失敗：已中止]');
+    expect(spawned).toBe(0);
+  });
+
   it('找不到名稱時回傳錯誤並列出可用名稱', async () => {
     const skillsDir = await skillsFixture({});
     expect(await loadSkill({ skills, skillsDir, sandbox: local, name: 'nope' }))

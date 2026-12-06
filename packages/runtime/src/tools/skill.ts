@@ -38,9 +38,10 @@ async function runCommands(text: string, sandbox: Sandbox, dir: string, timeoutM
   let out = '';
   let last = 0;
   for (const m of text.matchAll(COMMAND)) {
-    const r = await runBash(sandbox, m[1], dir, timeoutMs, abortSignal);
-    const result = r.timedOut ? '[指令失敗：逾時]'
-      : abortSignal?.aborted ? '[指令失敗：已中止]'
+    // 已中止就不再開程序
+    const r = abortSignal?.aborted ? undefined : await runBash(sandbox, m[1], dir, timeoutMs, abortSignal);
+    const result = r?.timedOut ? '[指令失敗：逾時]'
+      : !r || abortSignal?.aborted ? '[指令失敗：已中止]'
       : r.exitCode !== 0 ? `[指令失敗：結束碼 ${r.exitCode}]` : r.output.trim();
     out += text.slice(last, m.index) + result;
     last = m.index + m[0].length;
