@@ -22,6 +22,20 @@ describe('throttle', () => {
     expect(out.at(-1)).toBe(10);
   });
 
+  it('被壓住的值在間隔到了就送出，不等下一個值（來源停住時畫面不會停在舊狀態）', async () => {
+    const started = Date.now();
+    async function* stalls() {
+      yield 1;
+      yield 2; // 緊接著來，會被壓住
+      await new Promise((r) => setTimeout(r, 400)); // 來源停住，例如在等模型
+      yield 3;
+    }
+    const seen: { v: number; at: number }[] = [];
+    for await (const v of throttle(stalls(), 40)) seen.push({ v, at: Date.now() - started });
+    expect(seen.map((s) => s.v)).toEqual([1, 2, 3]);
+    expect(seen[1].at).toBeLessThan(200);
+  });
+
   it('間隔夠長時每個值都送出', async () => {
     expect(await collect(throttle(source([1, 2, 3], 30), 10))).toEqual([1, 2, 3]);
   });
