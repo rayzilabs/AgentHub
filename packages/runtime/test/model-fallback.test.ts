@@ -3,7 +3,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUSY_ERROR, modelErrorText } from '../src/errors';
 import { withFallbacks } from '../src/model-fallback';
-import { errorAfterTextTurn, quotaError as busy, textTurn } from './mock-model';
+import { errorAfterTextTurn, hangAfterStartTurn, hangingModel, quotaError as busy, textTurn } from './mock-model';
 
 const invalid = () => new APICallError({
   message: 'Invalid argument', url: 'https://platform/api/runtime/model', requestBodyValues: {}, statusCode: 400, isRetryable: false,
@@ -16,19 +16,6 @@ function model(modelId: string, answer: string | Error | ReturnType<typeof textT
       if (answer instanceof Error) throw answer;
       return typeof answer === 'string' ? textTurn(answer) : answer;
     },
-  });
-}
-
-/** doStream 永遠不回來，也不理會中止 */
-function hanging(modelId: string) {
-  return new MockLanguageModelV4({ modelId, doStream: () => new Promise(() => {}) });
-}
-
-/** doStream 回來了，但只送出 stream-start 就停住（還沒有任何內容） */
-function silentAfterStart(modelId: string) {
-  return new MockLanguageModelV4({
-    modelId,
-    doStream: async () => ({ stream: new ReadableStream({ start(c) { c.enqueue({ type: 'stream-start', warnings: [] }); } }) }),
   });
 }
 
@@ -103,14 +90,14 @@ describe('withFallbacks', () => {
   });
 
   it('主模型超過首回應時限沒有回應：改用備援，並記下警告', async () => {
-    const { text, modelIds } = await run(hanging('a'), [model('b', '備援回答')], 0, { firstResponseMs: 50 });
+    const { text, modelIds } = await run(hangingModel('a'), [model('b', '備援回答')], 0, { firstResponseMs: 50 });
     expect(text).toBe('備援回答');
     expect(modelIds).toEqual(['b']);
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/a → b.*沒有回應/));
   });
 
   it('已回應但第一段內容一直沒來，也算首回應逾時', async () => {
-    const { text } = await run(silentAfterStart('a'), [model('b', '備援回答')], 0, { firstResponseMs: 50 });
+    const { text } = await run(model('a', hangAfterStartTurn()), [model('b', '備援回答')], 0, { firstResponseMs: 50 });
     expect(text).toBe('備援回答');
   });
 
@@ -125,8 +112,8 @@ describe('withFallbacks', () => {
   });
 
   it('全部超過首回應時限：丟出說明哪個模型多久沒有回應的錯誤，AI SDK 不再重試', async () => {
-    const a = hanging('a');
-    const b = silentAfterStart('b');
+    const a = hangingModel('a');
+    const b = model('b', hangAfterStartTurn());
     const { error } = await run(a, [b], 2, { firstResponseMs: 50 });
     expect(modelErrorText(error)).toBe('模型 b 超過 0.05 秒沒有回應，請稍後再試');
     expect(a.doStreamCalls).toHaveLength(1);

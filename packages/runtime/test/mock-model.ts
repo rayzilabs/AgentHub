@@ -100,9 +100,14 @@ export function failingModel(message: string) {
   });
 }
 
+/** 只送出 stream-start 就停住，還沒有任何內容 */
+export function hangAfterStartTurn(): Turn {
+  return { stream: new ReadableStream({ start(c) { c.enqueue({ type: 'stream-start', warnings: [] }); } }) };
+}
+
 /** 模型呼叫永遠不回應，也不理會中止訊號（模擬卡住的模型或工具，只能靠硬性時限收尾） */
-export function hangingModel() {
-  return new MockLanguageModelV4({ doStream: () => new Promise(() => {}) });
+export function hangingModel(modelId?: string) {
+  return new MockLanguageModelV4({ modelId, doStream: () => new Promise(() => {}) });
 }
 
 export function promptText(model: MockLanguageModelV4, call = 0): string {
