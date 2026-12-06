@@ -19,11 +19,26 @@ function model(modelId: string, answer: string | Error | ReturnType<typeof textT
   });
 }
 
-async function run(primary: MockLanguageModelV4, fallbacks: MockLanguageModelV4[], maxRetries = 0) {
+/** doStream 永遠不回來，也不理會中止 */
+function hanging(modelId: string) {
+  return new MockLanguageModelV4({ modelId, doStream: () => new Promise(() => {}) });
+}
+
+/** doStream 回來了，但只送出 stream-start 就停住（還沒有任何內容） */
+function silentAfterStart(modelId: string) {
+  return new MockLanguageModelV4({
+    modelId,
+    doStream: async () => ({ stream: new ReadableStream({ start(c) { c.enqueue({ type: 'stream-start', warnings: [] }); } }) }),
+  });
+}
+
+async function run(
+  primary: MockLanguageModelV4, fallbacks: MockLanguageModelV4[], maxRetries = 0, opts?: Parameters<typeof withFallbacks>[2],
+) {
   let error: unknown;
   const modelIds: string[] = [];
   const result = streamText({
-    model: withFallbacks(primary, fallbacks),
+    model: withFallbacks(primary, fallbacks, opts),
     prompt: '你好',
     maxRetries,
     onError: ({ error: e }) => { error = e; },
@@ -78,12 +93,57 @@ describe('withFallbacks', () => {
     expect(modelIds).toEqual(['a']);
   });
 
-  it('不是忙線的錯誤（例如 400）：不換模型，原樣丟出', async () => {
+  it('不是忙線的錯誤（例如 400）：不換模型，記下模型與錯誤後原樣丟出', async () => {
     const bad = invalid();
     const fallback = model('b', '不該用到');
     const { error } = await run(model('a', bad), [fallback]);
     expect(error).toBe(bad);
     expect(fallback.doStreamCalls).toHaveLength(0);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/\[model\] a .*Invalid argument/));
+  });
+
+  it('主模型超過首回應時限沒有回應：改用備援，並記下警告', async () => {
+    const { text, modelIds } = await run(hanging('a'), [model('b', '備援回答')], 0, { firstResponseMs: 50 });
+    expect(text).toBe('備援回答');
+    expect(modelIds).toEqual(['b']);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/a → b.*沒有回應/));
+  });
+
+  it('已回應但第一段內容一直沒來，也算首回應逾時', async () => {
+    const { text } = await run(silentAfterStart('a'), [model('b', '備援回答')], 0, { firstResponseMs: 50 });
+    expect(text).toBe('備援回答');
+  });
+
+  it('第一段內容來了之後，串流再久都不受首回應時限影響（長回答不會被誤殺）', async () => {
+    const fallback = model('b', '不該用到');
+    const long = '這是一段要慢慢串流的長回答';
+    // 每個字隔 20 毫秒，整段遠超過 50 毫秒的首回應時限
+    const { text, error } = await run(model('a', textTurn(long, 20)), [fallback], 0, { firstResponseMs: 50 });
+    expect(error).toBeUndefined();
+    expect(text).toBe(long);
+    expect(fallback.doStreamCalls).toHaveLength(0);
+  });
+
+  it('全部超過首回應時限：丟出說明哪個模型多久沒有回應的錯誤，AI SDK 不再重試', async () => {
+    const a = hanging('a');
+    const b = silentAfterStart('b');
+    const { error } = await run(a, [b], 2, { firstResponseMs: 50 });
+    expect(modelErrorText(error)).toBe('模型 b 超過 0.05 秒沒有回應，請稍後再試');
+    expect(a.doStreamCalls).toHaveLength(1);
+    expect(b.doStreamCalls).toHaveLength(1);
+  });
+
+  it('首回應超過慢請求門檻：照常回答，並記下花了多久', async () => {
+    const slow = new MockLanguageModelV4({
+      modelId: 'a',
+      doStream: async () => {
+        await new Promise((r) => setTimeout(r, 60));
+        return textTurn('慢慢來');
+      },
+    });
+    const { text } = await run(slow, [], 0, { slowMs: 20 });
+    expect(text).toBe('慢慢來');
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/\[model\] a 第一個回應花了 \d+(\.\d+)? 秒/));
   });
 
   it('串流已經開始輸出後才出錯：不換模型', async () => {
