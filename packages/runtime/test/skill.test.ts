@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createSandbox } from '../src/sandbox';
-import { expandSkill, loadSkill, splitArgs } from '../src/tools/skill';
+import { expandSkill, loadSkill, skillTool, splitArgs } from '../src/tools/skill';
 import type { SkillMeta } from '../src/types';
 import { tmpRoots } from './helpers';
 
@@ -88,6 +88,15 @@ describe('loadSkill', () => {
     const skillsDir = await skillsFixture({ 'bad/SKILL.md': md('bad', 'A !`sleep 5` B') });
     const r = (await loadSkill({ skills, skillsDir, sandbox: local, name: 'bad', commandTimeoutMs: 200 })) as { content: string };
     expect(r.content).toContain('A [指令失敗：逾時] B');
+  });
+
+  it('run 中止時立刻打斷 !`指令`，不等指令逾時', async () => {
+    const skillsDir = await skillsFixture({ 'bad/SKILL.md': md('bad', 'A !`sleep 5` B') });
+    const t = skillTool({ skills, skillsDir, sandbox: local });
+    const started = Date.now();
+    const r = (await t.execute!({ name: 'bad' }, { toolCallId: 't', messages: [], abortSignal: AbortSignal.timeout(100) } as never)) as { content: string };
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(r.content).toContain('A [指令失敗：已中止] B');
   });
 
   it('找不到名稱時回傳錯誤並列出可用名稱', async () => {
