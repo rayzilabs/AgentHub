@@ -26,9 +26,12 @@ export function isQuotaError(e: unknown): boolean {
   return Array.isArray(x.errors) && x.errors.some(isQuotaError);
 }
 
-/** 串流錯誤交給使用者與主管看的文字：配額用完時換成可理解的說明，原始錯誤留在 log */
+/** 串流錯誤交給使用者與主管看的文字：配額用完時換成可理解的說明；原始錯誤一律留在 log */
 export function modelErrorText(e: unknown): string {
-  if (!isQuotaError(e)) return errorText(e);
+  if (!isQuotaError(e)) {
+    console.warn('[model] 錯誤', errorText(e));
+    return errorText(e);
+  }
   console.warn('[model] 配額用完', errorText(e));
   return BUSY_ERROR;
 }
