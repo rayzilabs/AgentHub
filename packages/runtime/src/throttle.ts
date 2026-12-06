@@ -14,40 +14,36 @@ export async function* throttle<T>(source: AsyncIterable<T>, intervalMs = SNAPSH
   let pending: { value: T } | undefined;
   // 正在等的下一個值；送出被壓住的值時它可能還沒回來
   let next: Promise<IteratorResult<T>> | undefined;
+  // 開始壓住值時排一次送出時間，同一段等待內不重排
+  let tick: { promise: Promise<typeof TICK>; timer: ReturnType<typeof setTimeout> } | undefined;
   try {
     for (;;) {
       next ??= it.next();
-      let r: IteratorResult<T> | typeof TICK;
-      if (pending) {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const tick = new Promise<typeof TICK>((resolve) => { timer = setTimeout(() => resolve(TICK), lastEmit + intervalMs - Date.now()); });
-        r = await Promise.race([next, tick]);
-        clearTimeout(timer);
-      } else {
-        r = await next;
+      if (pending && !tick) {
+        let timer!: ReturnType<typeof setTimeout>;
+        const promise = new Promise<typeof TICK>((resolve) => { timer = setTimeout(() => resolve(TICK), lastEmit + intervalMs - Date.now()); });
+        tick = { promise, timer };
       }
-      if (r === TICK) {
+      const r = await (tick ? Promise.race([next, tick.promise]) : next);
+      if (r !== TICK) {
+        next = undefined;
+        if (r.done) break;
+        pending = { value: r.value };
+      }
+      if (pending && (r === TICK || Date.now() - lastEmit >= intervalMs)) {
+        if (tick) clearTimeout(tick.timer);
+        tick = undefined;
         lastEmit = Date.now();
-        const { value } = pending!;
+        const { value } = pending;
         pending = undefined;
         yield structuredClone(value);
-        continue;
-      }
-      next = undefined;
-      if (r.done) break;
-      const now = Date.now();
-      if (now - lastEmit >= intervalMs) {
-        lastEmit = now;
-        pending = undefined;
-        yield structuredClone(r.value);
-      } else {
-        pending = { value: r.value };
       }
     }
     if (pending) yield structuredClone(pending.value);
   } finally {
+    if (tick) clearTimeout(tick.timer);
     // 還有取到一半的值時不等它（來源可能正停在等模型），讓來源在那之後自己收尾
-    if (next) void next.then(() => it.return?.(), () => undefined).catch(() => undefined);
+    if (next) void next.then(() => it.return?.()).catch(() => undefined);
     else await it.return?.();
   }
 }
