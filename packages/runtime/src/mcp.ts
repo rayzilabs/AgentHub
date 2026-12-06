@@ -6,6 +6,8 @@ import type { Sandbox } from './sandbox';
 import type { McpServerConfig } from './types';
 
 export const MCP_CONNECT_TIMEOUT_MS = 60_000;
+/** 單次工具呼叫的上限：創作者端補抓資料實測約 27 秒，閘道本身最長 300 秒（KAN-29） */
+export const MCP_CALL_TIMEOUT_MS = 120_000;
 
 export type McpHandle = { tools: ToolSet; warnings: string[]; close: () => Promise<void> };
 
@@ -54,8 +56,27 @@ function transportFor(server: McpServerConfig, secrets: Record<string, string>, 
   return new Experimental_StdioMCPTransport({ command, args, env, cwd });
 }
 
-/** connect、timeoutMs 只給測試替換 */
-export type McpConnectOptions = { gateway?: McpGateway; connect?: typeof createMCPClient; timeoutMs?: number };
+/** 工具呼叫超過時限就中止請求並回錯誤，模型拿到錯誤後可以說明資料暫缺、繼續收尾 */
+function withCallTimeout(definition: ToolSet[string], label: string, ms: number): ToolSet[string] {
+  const execute = definition.execute;
+  if (!execute) return definition;
+  return {
+    ...definition,
+    execute: async (input, options) => {
+      const abort = new AbortController();
+      const abortSignal = options.abortSignal ? AbortSignal.any([options.abortSignal, abort.signal]) : abort.signal;
+      try {
+        return await withTimeout(Promise.resolve(execute(input, { ...options, abortSignal })), ms, label);
+      } catch (e) {
+        abort.abort(e);
+        throw e;
+      }
+    },
+  } as ToolSet[string];
+}
+
+/** connect、timeoutMs、callTimeoutMs 只給測試替換 */
+export type McpConnectOptions = { gateway?: McpGateway; connect?: typeof createMCPClient; timeoutMs?: number; callTimeoutMs?: number };
 
 /** 各 MCP 同時連線；工具與警告仍依 servers 的順序排列 */
 export async function connectMcpServers(
@@ -63,7 +84,7 @@ export async function connectMcpServers(
   secretsByServer: Record<string, Record<string, string>>,
   cwd: string,
   sandbox: Sandbox,
-  { gateway, connect = createMCPClient, timeoutMs = MCP_CONNECT_TIMEOUT_MS }: McpConnectOptions = {},
+  { gateway, connect = createMCPClient, timeoutMs = MCP_CONNECT_TIMEOUT_MS, callTimeoutMs = MCP_CALL_TIMEOUT_MS }: McpConnectOptions = {},
 ): Promise<McpHandle> {
   const results = await Promise.all(servers.map(async (server) => {
     let client: McpClient | undefined;
@@ -88,7 +109,9 @@ export async function connectMcpServers(
     if (r.client) clients.push(r.client);
     if (r.warning) warnings.push(r.warning);
     for (const [name, definition] of Object.entries(r.tools ?? {})) {
-      tools[sanitizeToolName(`${servers[i].name}__${name}`)] = definition as ToolSet[string];
+      tools[sanitizeToolName(`${servers[i].name}__${name}`)] = withCallTimeout(
+        definition as ToolSet[string], `MCP「${servers[i].name}」的 ${name}`, callTimeoutMs,
+      );
     }
   });
 

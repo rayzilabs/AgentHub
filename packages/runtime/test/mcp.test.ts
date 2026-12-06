@@ -120,6 +120,28 @@ describe('connectMcpServers', () => {
     }
   });
 
+  it('工具呼叫超過時限：回清楚的錯誤並中止請求；時限內回應的照常回傳', async () => {
+    let aborted = false;
+    const fakeConnect = (async () => ({
+      tools: async () => ({
+        snapshot: {
+          execute: (_input: unknown, { abortSignal }: { abortSignal: AbortSignal }) => new Promise((_, reject) => {
+            abortSignal.addEventListener('abort', () => { aborted = true; reject(new Error('Request was aborted')); });
+          }),
+        },
+        history: { execute: async () => ({ content: [{ type: 'text', text: 'ok' }] }) },
+      }),
+      close: async () => {},
+    })) as unknown as typeof createMCPClient;
+    const handle = await connectMcpServers(
+      [{ name: 'vix', transport: 'http', url: 'https://mcp.example.com' }], {}, '/tmp', createSandbox(),
+      { connect: fakeConnect, callTimeoutMs: 30 },
+    );
+    await expect(handle.tools.vix__snapshot.execute!({}, opts)).rejects.toThrow('MCP「vix」的 snapshot 超過 0.03 秒沒有回應');
+    expect(aborted).toBe(true);
+    expect(await handle.tools.vix__history.execute!({}, opts)).toEqual({ content: [{ type: 'text', text: 'ok' }] });
+  });
+
   it('連線逾時後才連上的 client 會被關掉，不會外洩', async () => {
     let closed = false;
     const slowConnect = (async () => {
