@@ -158,7 +158,7 @@ describe('connectMcpServers', () => {
       [{ name: 'vix', transport: 'http', url: 'https://mcp.example.com' }], {}, '/tmp', createSandbox(),
       { connect: fakeConnect, callTimeoutMs: 1000 },
     );
-    await expect(handle.tools.vix__snapshot.execute!({}, { ...opts, abortSignal: AbortSignal.timeout(10) })).rejects.toThrow('Request was aborted');
+    await expect(handle.tools.vix__snapshot.execute!({}, { toolCallId: 't', messages: [], abortSignal: AbortSignal.timeout(10) } as never)).rejects.toThrow('Request was aborted');
     expect(aborted).toBe(true);
   });
 
