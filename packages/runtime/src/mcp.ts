@@ -1,6 +1,7 @@
 import { createMCPClient } from '@ai-sdk/mcp';
 import { Experimental_StdioMCPTransport } from '@ai-sdk/mcp/mcp-stdio';
 import type { ToolSet } from 'ai';
+import { deadline, withTimeout } from './deadline';
 import { errorText } from './errors';
 import type { Sandbox } from './sandbox';
 import type { McpServerConfig } from './types';
@@ -22,16 +23,6 @@ export function substituteSecrets(template: string, secrets: Record<string, stri
 
 export function sanitizeToolName(name: string): string {
   return name.replace(/[^A-Za-z0-9_]/g, '_').slice(0, 64);
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${label} 超過 ${ms / 1000} 秒沒有回應`)), ms);
-    promise.then(
-      (v) => { clearTimeout(timer); resolve(v); },
-      (e) => { clearTimeout(timer); reject(e); },
-    );
-  });
 }
 
 function transportFor(server: McpServerConfig, secrets: Record<string, string>, cwd: string, sandbox: Sandbox, gateway?: McpGateway) {
@@ -63,13 +54,11 @@ function withCallTimeout(definition: ToolSet[string], label: string, ms: number)
   return {
     ...definition,
     execute: async (input, options) => {
-      const abort = new AbortController();
-      const abortSignal = options.abortSignal ? AbortSignal.any([options.abortSignal, abort.signal]) : abort.signal;
+      const d = deadline(ms, label, options.abortSignal);
       try {
-        return await withTimeout(Promise.resolve(execute(input, { ...options, abortSignal })), ms, label);
-      } catch (e) {
-        abort.abort(e);
-        throw e;
+        return await Promise.race([execute(input, { ...options, abortSignal: d.signal }), d.expired]);
+      } finally {
+        d.clear();
       }
     },
   } as ToolSet[string];
