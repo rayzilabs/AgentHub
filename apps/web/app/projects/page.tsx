@@ -20,7 +20,7 @@ export default async function ProjectsPage() {
       {projects.length === 0 ? (
         <div className="panel mt-8 p-6">
           <p className="font-medium">還沒有專案</p>
-          <p className="mt-1 text-muted">取個名字建立第一個，接著到市集挑顧問。建立時會替專案準備一台 agent 的工作電腦，約需一分鐘。</p>
+          <p className="mt-1 text-muted">取個名字建立第一個；描述想處理的問題，會推薦適合的顧問。建立時會替專案準備一台 agent 的工作電腦，約需一分鐘。</p>
         </div>
       ) : (
         <ul className="panel mt-8 overflow-hidden">
