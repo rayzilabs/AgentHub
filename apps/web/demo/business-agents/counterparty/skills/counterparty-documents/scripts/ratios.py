@@ -17,6 +17,7 @@ FIELDS = {
     "current_assets": "流動資產", "current_liabilities": "流動負債", "inventory": "存貨",
     "total_liabilities": "負債總額", "total_assets": "資產總額", "revenue": "對方年營收", "annual_spend": "我方一年預計採購金額",
 }
+LABELS = {"current_ratio": "流動比率", "quick_ratio": "速動比率", "debt_ratio": "負債比率", "dependency": "我方採購占對方營收"}
 
 
 def ratio(numerator, denominator, name, denominator_label, notes):
@@ -33,10 +34,10 @@ def compute(v):
     current_assets, current_liabilities = v["current_assets"], v["current_liabilities"]
     quick_assets = None if current_assets is None else current_assets - (v["inventory"] or 0)
     result = {
-        "current_ratio": ratio(current_assets, current_liabilities, "流動比率", "流動負債", notes),
-        "quick_ratio": ratio(quick_assets, current_liabilities, "速動比率", "流動負債", notes),
-        "debt_ratio": ratio(v["total_liabilities"], v["total_assets"], "負債比率", "資產總額", notes),
-        "dependency": ratio(v["annual_spend"], v["revenue"], "我方採購占對方營收", "對方年營收", notes),
+        "current_ratio": ratio(current_assets, current_liabilities, LABELS["current_ratio"], "流動負債", notes),
+        "quick_ratio": ratio(quick_assets, current_liabilities, LABELS["quick_ratio"], "流動負債", notes),
+        "debt_ratio": ratio(v["total_liabilities"], v["total_assets"], LABELS["debt_ratio"], "資產總額", notes),
+        "dependency": ratio(v["annual_spend"], v["revenue"], LABELS["dependency"], "對方年營收", notes),
     }
     missing = [label for key, label in FIELDS.items() if v[key] is None and key != "inventory"]
     if missing:
@@ -59,8 +60,7 @@ def main():
     if args["json"]:
         print(json.dumps(result, ensure_ascii=False))
         return
-    labels = {"current_ratio": "流動比率", "quick_ratio": "速動比率", "debt_ratio": "負債比率", "dependency": "我方採購占對方營收"}
-    for key, label in labels.items():
+    for key, label in LABELS.items():
         print(f"{label}：{'算不出來' if result[key] is None else f'{result[key]:.2f}'}")
     for note in result["notes"]:
         print(f"註：{note}")

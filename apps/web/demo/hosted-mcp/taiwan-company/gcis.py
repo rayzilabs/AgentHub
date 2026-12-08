@@ -159,13 +159,13 @@ def search_companies(keyword: str, api=fetch, include_inactive: bool = False) ->
         with ThreadPoolExecutor(3) as pool:
             batches = pool.map(lambda code: api(SEARCH, f"Company_Name like {keyword} and Company_Status eq {code:02d}", top=20), range(1, 34))
             rows = [r for batch in batches for r in batch][:50]
-        note = "含已解散、撤銷、廢止、破產等所有狀態的公司（最多 50 筆）；商業（行號）的名稱搜尋需要授權，請改用統編查或到公示資料查詢網站"
+        scope = "含已解散、撤銷、廢止、破產等所有狀態的公司（最多 50 筆）"
     else:
         rows = api(SEARCH, f"Company_Name like {keyword} and Company_Status eq 01", top=20)
-        note = "只列核准設立（營業中）的公司；商業（行號）的名稱搜尋需要授權，請改用統編查或到公示資料查詢網站"
+        scope = "只列核准設立（營業中）的公司"
     return {
         "keyword": keyword,
-        "note": note,
+        "note": scope + "；商業（行號）的名稱搜尋需要授權，請改用統編查或到公示資料查詢網站",
         "verify_url": VERIFY_URL,
         "results": [{
             "ubn": r.get("Business_Accounting_NO"),

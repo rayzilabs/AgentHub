@@ -48,9 +48,14 @@ ORG_HINTS = ("公司", "廠", "門市", "分店", "營業所", "辦事處", "工
 CJK = re.compile(r"[一-鿿]")
 
 
+def _one_line(text):
+    """勞動部的名稱欄常在括號前後換行。"""
+    return re.sub(r"\s*\n\s*", "", text or "").strip()
+
+
 def parse_unit(raw):
     """「公司(負責人)」「公司/負責人」拆成名稱與負責人；「某某即某某商行」這類獨資寫法不拆。"""
-    unit = re.sub(r"\s*\n\s*", "", raw or "").strip()
+    unit = _one_line(raw)
     m = re.fullmatch(r"(.+?)[(（]([^()（）]+)[)）]", unit)
     if m and not any(h in m.group(2) for h in ORG_HINTS):
         return m.group(1).strip(), m.group(2).strip()
@@ -73,10 +78,10 @@ def _amount(value):
 
 def _rows(reader, law, header):
     idx = {h.strip(): i for i, h in enumerate(header)}
-    amount_col = next((idx[h] for h in AMOUNT_COLUMNS if h in idx), None)
+    amount_col = next((h for h in AMOUNT_COLUMNS if h in idx), None)
 
     def cell(row, column):
-        i = idx.get(column) if isinstance(column, str) else column
+        i = idx.get(column)
         return row[i].strip() if i is not None and i < len(row) else ""
 
     for row in reader:
@@ -85,7 +90,7 @@ def _rows(reader, law, header):
             continue
         name, rep = parse_unit(unit)
         yield (law, cell(row, "主管機關"), _iso(cell(row, "公告日期")), _iso(cell(row, "處分日期")),
-               cell(row, "處分字號"), re.sub(r"\s*\n\s*", "", unit), name, rep, cell(row, "違法法規法條"),
+               cell(row, "處分字號"), _one_line(unit), name, rep, cell(row, "違法法規法條"),
                cell(row, "違反法規內容"), _amount(cell(row, amount_col)), cell(row, "備註說明") or None,
                common.normalize(name))
 

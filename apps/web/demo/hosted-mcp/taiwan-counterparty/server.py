@@ -64,7 +64,7 @@ async def check_fsc_penalties(keyword: str) -> dict:
     發函日期、違規事由、違反法規、裁處情形。只涵蓋上市櫃公司；未上市櫃公司不用查。
     使用時機：交易對象是上市櫃公司時。"""
     try:
-        return await anyio.to_thread.run_sync(fsc.check, keyword)
+        return await anyio.to_thread.run_sync(fsc.check, keyword, fsc.fetch)
     except (ValueError, fsc.FscError) as e:
         raise ToolError(str(e)) from e
 
