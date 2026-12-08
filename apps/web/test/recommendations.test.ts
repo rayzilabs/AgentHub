@@ -122,8 +122,7 @@ describe('recommendAdvisors', () => {
     const tag = crypto.randomUUID();
     const ids: string[] = [];
     for (let i = 0; i < n; i++) ids.push(await template(user.id, { name: `顧問-${tag}-${i}`, description: `說明-${tag}-${i}`, system_prompt: `SECRET-${tag}-${i}` }));
-    const refOf = (calls: Parameters<AskRecommender>[0][], i: number) => calls[0].catalog.find((c) => c.name === `顧問-${tag}-${i}`)!.ref;
-    return { user, project, ids, tag, refOf };
+    return { user, project, ids, tag };
   }
 
   it('非擁有者回 404', async () => {
@@ -135,7 +134,7 @@ describe('recommendAdvisors', () => {
   });
 
   it('送給模型的只有公開欄位', async () => {
-    const { user, project, ids, tag } = await setup();
+    const { user, project, ids, tag } = await setup(2);
     const { ask, calls } = fakeAsk(() => ({ picks: [], uncovered: '' }));
     await recommendAdvisors(db, user.id, project.id, '問題', ask);
     const { catalog } = calls[0];
@@ -159,13 +158,13 @@ describe('recommendAdvisors', () => {
   });
 
   it('不認得的 ref、重複的 ref、超過 4 位', async () => {
-    const { user, project, ids, refOf } = await setup(5);
-    // 先取得 ref，再用第二次呼叫回傳
-    const probe = fakeAsk(() => ({ picks: [], uncovered: '' }));
-    await recommendAdvisors(db, user.id, project.id, '問題', probe.ask);
-    const [A, B, C, D, E] = [0, 1, 2, 3, 4].map((i) => refOf(probe.calls, i));
-    const second = fakeAsk(() => ({ picks: ['zz', A, A, B, C, D, E].map((ref) => ({ ref, reason: 'x' })), uncovered: '' }));
-    const out = await recommendAdvisors(db, user.id, project.id, '問題', second.ask);
+    const { user, project, ids, tag } = await setup(5);
+    const ref = (catalog: { ref: string; name: string }[], i: number) => catalog.find((c) => c.name === `顧問-${tag}-${i}`)!.ref;
+    const { ask } = fakeAsk((cat) => {
+      const [A, B, C, D, E] = [0, 1, 2, 3, 4].map((i) => ref(cat, i));
+      return { picks: ['zz', A, A, B, C, D, E].map((r) => ({ ref: r, reason: 'x' })), uncovered: '' };
+    });
+    const out = await recommendAdvisors(db, user.id, project.id, '問題', ask);
     expect(out.picks.map((p) => p.id)).toEqual([ids[0], ids[1], ids[2], ids[3]]);
   });
 
@@ -248,8 +247,6 @@ describe('POST /api/projects/:id/recommendations', () => {
 });
 
 describe('purgeRoutingGaps', () => {
-  afterEach(() => vi.unstubAllEnvs());
-
   it('只刪 180 天前的列', async () => {
     const day = 86_400_000;
     const tag = crypto.randomUUID();
@@ -267,16 +264,31 @@ describe('purgeRoutingGaps', () => {
       await db.from('routing_gaps').delete().in('summary', [old, fresh]);
     }
   });
+});
 
-  it('cron 沒帶密鑰回 401', async () => {
+describe('GET /api/cron/routing-gaps', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const call = (auth?: string) => cronGET(new Request('https://p.test/api/cron/routing-gaps', { headers: auth ? { authorization: auth } : {} }), {});
+
+  it('沒帶密鑰回 401', async () => {
     vi.stubEnv('CRON_SECRET', 'secret');
-    const res = await cronGET(new Request('https://p.test/api/cron/routing-gaps'), {});
-    expect(res.status).toBe(401);
+    expect((await call()).status).toBe(401);
+  });
+
+  it('密鑰不符回 401', async () => {
+    vi.stubEnv('CRON_SECRET', 'secret');
+    expect((await call('Bearer wrong')).status).toBe(401);
   });
 
   it('沒設定 CRON_SECRET 回 503', async () => {
     vi.stubEnv('CRON_SECRET', '');
-    const res = await cronGET(new Request('https://p.test/api/cron/routing-gaps', { headers: { authorization: 'Bearer x' } }), {});
-    expect(res.status).toBe(503);
+    expect((await call('Bearer x')).status).toBe(503);
+  });
+
+  it('密鑰正確回 200 與刪除筆數', async () => {
+    vi.stubEnv('CRON_SECRET', 'secret');
+    const res = await call('Bearer secret');
+    expect(res.status).toBe(200);
+    expect(typeof (await res.json()).deleted).toBe('number');
   });
 });
