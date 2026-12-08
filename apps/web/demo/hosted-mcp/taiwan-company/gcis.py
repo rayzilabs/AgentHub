@@ -6,6 +6,8 @@
 import json
 import re
 import ssl
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 import urllib.parse
 import urllib.request
@@ -25,6 +27,11 @@ WEIGHTS = (1, 2, 1, 2, 1, 2, 4, 1)
 _SSL = ssl.create_default_context()
 if hasattr(ssl, "VERIFY_X509_STRICT"):
     _SSL.verify_flags &= ~ssl.VERIFY_X509_STRICT
+
+
+# 經濟部限制同時連線數（2026-12-08 實測 6 條會回「超出同時最大連線數量」、3 條正常）；整台機器的查詢共用
+_SLOTS = threading.BoundedSemaphore(3)
+BUSY = "超出同時最大連線數量".encode("utf-8")
 
 
 class GcisError(Exception):
@@ -57,14 +64,18 @@ def fetch(api_id: str, filter_expr: str, top: int = 50):
     """實際呼叫經濟部 API。測試時換成假的。"""
     query = urllib.parse.urlencode({"$format": "json", "$filter": filter_expr, "$skip": 0, "$top": top})
     request = urllib.request.Request(f"{BASE}{api_id}?{query}", headers={"User-Agent": "agenthub-taiwan-company/1.0"})
-    try:
-        with urllib.request.urlopen(request, timeout=20, context=_SSL) as response:
-            raw = response.read()
-    except OSError as e:
-        raise GcisError(f"經濟部商工登記 API 暫時連不上（{e}），請稍後再查，或請使用者到 {VERIFY_URL} 查詢") from e
+    for attempt in range(2):
+        try:
+            with _SLOTS, urllib.request.urlopen(request, timeout=20, context=_SSL) as response:
+                raw = response.read()
+        except OSError as e:
+            raise GcisError(f"經濟部商工登記 API 暫時連不上（{e}），請稍後再查，或請使用者到 {VERIFY_URL} 查詢") from e
+        if BUSY not in raw or attempt:
+            break
+        time.sleep(1)  # 別人（或另一台機器）正佔著連線，等一下再試一次
     if not raw.strip():
         return []
-    if "超出同時最大連線數量".encode("utf-8") in raw:
+    if BUSY in raw:
         raise GcisError(f"經濟部商工登記 API 目前同時查詢的人太多，請過幾秒再查，或請使用者到 {VERIFY_URL} 查詢")
     try:
         rows = json.loads(raw.decode("utf-8"))
@@ -155,17 +166,30 @@ def search_companies(keyword: str, api=fetch, include_inactive: bool = False) ->
         raise ValueError("公司名稱關鍵字至少 2 個字，只能有文字、數字與括號，不能有空白")
     if include_inactive:
         # API 一定要帶狀態代碼（01 核准設立～33），要找已解散、破產、廢止的公司只能逐一查再合併；
-        # 經濟部限制同時連線數（6 條會回「超出同時最大連線數量」，3 條實測正常）
+        # 某個狀態查失敗不拖垮整次搜尋，在 note 說明
+        def by_status(code):
+            try:
+                return api(SEARCH, f"Company_Name like {keyword} and Company_Status eq {code:02d}", top=20)
+            except GcisError as e:
+                return e
         with ThreadPoolExecutor(3) as pool:
-            batches = pool.map(lambda code: api(SEARCH, f"Company_Name like {keyword} and Company_Status eq {code:02d}", top=20), range(1, 34))
-            rows = [r for batch in batches for r in batch][:50]
+            batches = list(pool.map(by_status, range(1, 34)))
+        errors = [b for b in batches if isinstance(b, GcisError)]
+        if len(errors) == len(batches):
+            raise errors[0]
+        rows = [r for b in batches if not isinstance(b, GcisError) for r in b]
+        truncated, rows = len(rows) > 50, rows[:50]
         scope = "含已解散、撤銷、廢止、破產等所有狀態的公司（最多 50 筆）"
+        if errors:
+            scope += f"；有 {len(errors)} 種登記狀態這次沒查成（{errors[0]}），結果可能不完整"
     else:
         rows = api(SEARCH, f"Company_Name like {keyword} and Company_Status eq 01", top=20)
+        truncated = len(rows) >= 20
         scope = "只列核准設立（營業中）的公司"
     return {
         "keyword": keyword,
         "note": scope + "；商業（行號）的名稱搜尋需要授權，請改用統編查或到公示資料查詢網站",
+        "truncated": truncated,
         "verify_url": VERIFY_URL,
         "results": [{
             "ubn": r.get("Business_Accounting_NO"),
