@@ -41,6 +41,7 @@ export function AdvisorPicks({ project, problem }: { project: { id: string; name
   }, []);
 
   function toggle(id: string) {
+    setErrors(({ [id]: _, ...rest }) => rest);
     setSelected((s) => {
       const next = new Set(s);
       if (next.has(id)) next.delete(id);
@@ -73,6 +74,7 @@ export function AdvisorPicks({ project, problem }: { project: { id: string; name
     else setBusy(false);
   }
 
+  const pending = [...selected].filter((id) => !done.has(id)).length;
   const enterLink = (label: string) => <Link href={projectUrl} className="btn btn-plain">{label}</Link>;
 
   if (loadError) {
@@ -118,8 +120,8 @@ export function AdvisorPicks({ project, problem }: { project: { id: string; name
   return (
     <form onSubmit={submit} className="panel space-y-4 p-6">
       <div>
-        <p className="font-medium">專案「{project.name}」已建立。為這個問題推薦下面的顧問：</p>
-        <p className="hint">勾選要加入的顧問，需要金鑰的請先填好。</p>
+        <p className="font-medium">專案「{project.name}」已建立，正在準備工作電腦。</p>
+        <p className="text-muted">這幾位顧問適合一起處理你的問題：</p>
       </div>
       <ul className="space-y-3">
         {rec.picks.map((p) => {
@@ -155,10 +157,10 @@ export function AdvisorPicks({ project, problem }: { project: { id: string; name
       </ul>
       {uncovered}
       <div className="flex flex-wrap items-center gap-3">
-        <button disabled={busy || selected.size === 0} className="btn btn-primary min-h-12">
-          {busy ? '加入中…' : `加入 ${selected.size} 位並進入`}
-        </button>
         {enterLink('略過，進入專案')}
+        <button disabled={busy || pending === 0} className="btn btn-primary min-h-12">
+          {busy ? '加入中…' : `加入 ${pending} 位並進入`}
+        </button>
       </div>
     </form>
   );
