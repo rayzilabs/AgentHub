@@ -7,6 +7,7 @@ import { SecretFields } from '@/components/secret-fields';
 import { api } from '@/lib/client-api';
 import { hireInOrder } from '@/lib/hire-in-order';
 import type { SecretValues } from '@/lib/secrets';
+import type { ProjectDetail } from '@/lib/services/projects';
 import type { Recommendation } from '@/lib/services/recommendations';
 
 export function AdvisorPicks({ project, problem }: { project: { id: string; name: string }; problem: string }) {
@@ -17,9 +18,11 @@ export function AdvisorPicks({ project, problem }: { project: { id: string; name
   const [secrets, setSecrets] = useState<Record<string, SecretValues>>({});
   const [done, setDone] = useState<Set<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const started = useRef(false);
   const projectUrl = `/projects/${project.id}`;
+  const projectApi = `/api/projects/${project.id}`;
 
   async function load() {
     setRec(null);
@@ -55,14 +58,25 @@ export function AdvisorPicks({ project, problem }: { project: { id: string; name
     e.preventDefault();
     if (!rec) return;
     setBusy(true);
+    setSubmitError(null);
     const ids = rec.picks.filter((p) => selected.has(p.id)).map((p) => p.id);
-    const results = await hireInOrder(
-      ids,
-      async (id) => {
-        await api(`/api/projects/${project.id}/agents`, { method: 'POST', json: { template_id: id, secrets: secrets[id] ?? {} } });
-      },
-      done,
-    );
+    let results;
+    try {
+      results = await hireInOrder(
+        ids,
+        async (id) => {
+          await api(`/api/projects/${project.id}/agents`, { method: 'POST', json: { template_id: id, secrets: secrets[id] ?? {} } });
+        },
+        async () => {
+          const detail = await api<ProjectDetail>(projectApi);
+          return new Set(detail.agents.flatMap((a) => (a.template_id ? [a.template_id] : [])));
+        },
+      );
+    } catch (err) {
+      setSubmitError(`無法確認專案目前有哪些顧問（${(err as Error).message}），請稍後再試`);
+      setBusy(false);
+      return;
+    }
     const nextDone = new Set(done);
     const nextErrors: Record<string, string> = {};
     for (const [id, r] of results) {
@@ -158,6 +172,7 @@ export function AdvisorPicks({ project, problem }: { project: { id: string; name
         })}
       </ul>
       {uncovered}
+      {submitError && <p role="alert" className="notice notice-error">{submitError}</p>}
       <div className="flex flex-wrap items-center gap-3">
         {enterLink(done.size > 0 ? '進入專案' : '略過，進入專案')}
         <button disabled={busy || pending === 0} className="btn btn-primary min-h-12">
