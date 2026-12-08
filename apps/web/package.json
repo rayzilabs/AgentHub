@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@ai-sdk/google-vertex": "^5.0.101",
     "@ai-sdk/react": "^4.0.129",
     "@fly/sprites": "^0.2.3",
     "@supabase/ssr": "^0.12.7",
