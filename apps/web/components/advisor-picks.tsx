@@ -3,9 +3,10 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { SecretFields, type SecretValues } from '@/components/secret-fields';
+import { SecretFields } from '@/components/secret-fields';
 import { api } from '@/lib/client-api';
 import { hireInOrder } from '@/lib/hire-in-order';
+import type { SecretValues } from '@/lib/secrets';
 import type { Recommendation } from '@/lib/services/recommendations';
 
 export function AdvisorPicks({ project, problem }: { project: { id: string; name: string }; problem: string }) {
@@ -108,7 +109,7 @@ export function AdvisorPicks({ project, problem }: { project: { id: string; name
     return (
       <div className="panel space-y-4 p-6">
         <p className="font-medium">專案「{project.name}」已建立。</p>
-        {rec.uncovered ? uncovered : <p className="text-muted">目前市集裡沒有適合這個問題的顧問</p>}
+        {uncovered || <p className="text-muted">目前市集裡沒有適合這個問題的顧問</p>}
         <div className="flex flex-wrap items-center gap-3">
           <Link href="/" className="btn btn-secondary">到市集看看</Link>
           {enterLink('進入專案')}
@@ -134,8 +135,9 @@ export function AdvisorPicks({ project, problem }: { project: { id: string; name
                   onChange={() => toggle(p.id)} />
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-2">
-                    <Link href={`/templates/${p.id}`} target="_blank" className="font-medium text-link hover:underline"
-                      onClick={(e) => e.stopPropagation()}>{p.name}</Link>
+                    <Link href={`/templates/${p.id}`} target="_blank" className="font-medium text-link hover:underline">
+                      {p.name}
+                    </Link>
                     <span className="chip">{p.category}</span>
                     {p.org_name && <span className="chip chip-sage">{p.org_name}</span>}
                     {p.required_secrets.length > 0 && <span className="chip chip-brand">需要你的金鑰</span>}

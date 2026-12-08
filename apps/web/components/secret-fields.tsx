@@ -1,8 +1,6 @@
 'use client';
 
-import type { NeededSecret } from '@/lib/secrets';
-
-export type SecretValues = Record<string, Record<string, string>>;
+import type { NeededSecret, SecretValues } from '@/lib/secrets';
 
 export function SecretFields({ needed, values, onChange }: { needed: NeededSecret[]; values: SecretValues; onChange: (v: SecretValues) => void }) {
   if (needed.length === 0) return null;

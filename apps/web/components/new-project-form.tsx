@@ -11,7 +11,7 @@ export function NewProjectForm() {
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ id: string; name: string; problem: string } | null>(null);
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const hasProblem = problem.trim().length > 0;
 
   async function submit(e: React.FormEvent) {
@@ -21,17 +21,18 @@ export function NewProjectForm() {
     try {
       const p = await api<{ id: string }>('/api/projects', { method: 'POST', json: { name } });
       if (hasProblem) {
-        setCreated({ id: p.id, name: name.trim(), problem: problem.trim() });
+        setCreatedId(p.id);
         router.refresh();
+      } else {
+        router.push(`/projects/${p.id}`);
       }
-      else router.push(`/projects/${p.id}`);
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
     }
   }
 
-  if (created) return <AdvisorPicks project={{ id: created.id, name: created.name }} problem={created.problem} />;
+  if (createdId) return <AdvisorPicks project={{ id: createdId, name: name.trim() }} problem={problem.trim()} />;
 
   return (
     <form onSubmit={submit} className="space-y-3">
@@ -51,7 +52,7 @@ export function NewProjectForm() {
           {busy ? '建立中…' : hasProblem ? '建立並推薦顧問' : '建立專案'}
         </button>
       </div>
-      {error && <p role="alert" className="notice notice-error w-full">{error}</p>}
+      {error && <p role="alert" className="notice notice-error">{error}</p>}
     </form>
   );
 }
