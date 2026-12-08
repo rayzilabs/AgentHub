@@ -55,6 +55,22 @@ describe('交易對象查核顧問', () => {
     expect(skill).toContain('本次未查到');
     expect(skill).toContain('failed_sources');
   });
+
+  it('主文「被告應給付」不等於對方輸了，要看當事人欄確認角色', () => {
+    expect(read('litigation-check/SKILL.md')).toContain('要到第 3 步看當事人欄確認角色');
+  });
+
+  it('金管會資料是簡稱：優先用股票代號查，名稱開頭相同的寫可能同名', () => {
+    const skill = read('public-records-check/SKILL.md');
+    expect(skill).toContain('優先用股票代號查');
+    expect(skill).toContain('可能同名，未確認');
+  });
+
+  it('整體證據狀態三選一，範本不混寫兩種', () => {
+    const template = read('dd-report/references/report-template.md');
+    expect(template).not.toMatch(/警訊（\d+ 項），還缺資料/);
+    expect(template).toContain('整體證據狀態三選一');
+  });
 });
 
 describe('財務比率（ratios.py）', () => {

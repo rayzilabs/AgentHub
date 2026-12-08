@@ -47,5 +47,5 @@ description: 拿到對方的名稱或統一編號，要確認「真的有這家�
 ## 來源
 
 - davideldersveld/Finance-for-Cowork，`src/procurement-for-cowork/skills/screen-new-supplier/SKILL.md` 的 Legal entity 與 Different entity（文件上的名稱要和簽約主體完全一致，母公司或關係企業的文件不算），MIT。已翻譯並改寫為台灣情境：登記號碼換成統一編號與檢查碼；加上公司、分公司、商業（行號）的差別，稅籍與統一發票，台灣的登記狀態。
-- duhu2000/financial-services-qcc，`skills/kyb-verification-qcc/SKILL.md` 的維度一（名稱與統編兩項一致、登記存續只是必要條件），Apache License 2.0。只取原則並改寫為台灣情境：工具換成經濟部商工登記與財政部稅籍；股權穿透與評分不採用（台灣有限公司只公開董事，股東資料不公開）。
+- duhu2000/financial-services-qcc，`skills/kyb-verification-qcc/SKILL.md` 的維度一（名稱與統編兩項一致、登記存續只是必要條件），Apache License 2.0。只取原則並改寫為台灣情境：工具換成經濟部商工登記與財政部稅籍；股權穿透與評分不採用（公司法第 393 條第 2 項公開的是董事、監察人姓名及持股與有限公司股東出資額，查不到完整的股權結構）。
 - 董監事公開的依據：公司法第 393 條第 2 項（法務部全國法規資料庫，資料截至 2026-12-08）。
