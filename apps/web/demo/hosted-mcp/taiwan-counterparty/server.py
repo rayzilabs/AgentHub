@@ -10,6 +10,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 
+import common
 import fsc
 import moenv
 import mol
@@ -36,13 +37,15 @@ async def check_labor_violations(name: str, representative: str = "", limit: int
     中高齡就業法、工會法），回傳處分日期、處分字號、違反法條與內容、罰鍰。
     match 是「完全同名」或「名稱包含」；名單裡括號中的負責人會拆成 unit_representative，
     傳入 representative（商工登記的代表人）時 representative_match 會標 True／False（英文拼音或沒資料時是 None）。
-    同名不代表同一家：完全同名又負責人相符才算吻合，其餘要寫「可能同名，未確認」。
+    同名不代表同一家：完全同名且 representative_match 是 True → 名稱與負責人都相符；完全同名但 representative_match
+    是 None → 名稱相符、負責人無法比對；representative_match 是 False 或「名稱包含」→ 寫「可能同名，未確認」。
     methods 寫每份資料的比對方式：勞退條例（以及還沒下載好的資料）只能完整名稱比對，
     所以 name 一定要用商工登記上的完整名稱，representative 傳商工登記的代表人。
+    failed_sources 是這次沒查成的資料；全部都查不到時回錯誤。
     使用時機：查核交易對象的勞動法令紀錄。name 至少 2 個字。"""
     try:
         return await anyio.to_thread.run_sync(lambda: STORE.search(name, representative, limit))
-    except ValueError as e:
+    except (ValueError, common.SourceError) as e:
         raise ToolError(str(e)) from e
 
 
@@ -62,6 +65,8 @@ async def check_environmental_penalties(ubn: str, limit: int = 30) -> dict:
 async def check_fsc_penalties(keyword: str) -> dict:
     """用股票代號或公司名稱查金管會證期局對上市櫃公司的裁罰（公開資訊觀測站開放資料）：
     發函日期、違規事由、違反法規、裁處情形。只涵蓋上市櫃公司；未上市櫃公司不用查。
+    資料裡的公司名稱是簡稱，優先用股票代號查；match 是「股票代號」「簡稱相同」或「名稱開頭和簡稱相同（可能同名，未確認）」，
+    後者要寫「可能同名，未確認」。簡稱和全名差很多的（例如台積電）用名稱查不到。
     使用時機：交易對象是上市櫃公司時。"""
     try:
         return await anyio.to_thread.run_sync(fsc.check, keyword, fsc.fetch)
