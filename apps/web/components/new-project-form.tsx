@@ -20,7 +20,10 @@ export function NewProjectForm() {
     setError(null);
     try {
       const p = await api<{ id: string }>('/api/projects', { method: 'POST', json: { name } });
-      if (hasProblem) setCreated({ id: p.id, name: name.trim(), problem: problem.trim() });
+      if (hasProblem) {
+        setCreated({ id: p.id, name: name.trim(), problem: problem.trim() });
+        router.refresh();
+      }
       else router.push(`/projects/${p.id}`);
     } catch (err) {
       setError((err as Error).message);
@@ -41,11 +44,13 @@ export function NewProjectForm() {
         <span className="label">想處理什麼問題？（選填，填了會推薦顧問）</span>
         <textarea value={problem} onChange={(e) => setProblem(e.target.value)} maxLength={500} rows={3}
           placeholder="例如：要跟新供應商簽一年的合約，想確認條款和稅務" className="field" />
-        <span className="hint block text-right">{problem.length}/500</span>
       </label>
-      <button disabled={busy} className="btn btn-primary min-h-12">
-        {busy ? '建立中…' : hasProblem ? '建立並推薦顧問' : '建立專案'}
-      </button>
+      <div className="flex items-center justify-end gap-3">
+        <span className="hint mt-0" aria-hidden="true">{problem.length}/500</span>
+        <button disabled={busy} className="btn btn-primary min-h-12">
+          {busy ? '建立中…' : hasProblem ? '建立並推薦顧問' : '建立專案'}
+        </button>
+      </div>
       {error && <p role="alert" className="notice notice-error w-full">{error}</p>}
     </form>
   );
