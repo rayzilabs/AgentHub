@@ -75,6 +75,34 @@ export async function listPublishedTemplates(db: Db): Promise<PublicTemplate[]> 
   return data.map((row) => toPublic(withNames(row)));
 }
 
+export type RecommendCandidate = {
+  id: string; name: string; description: string; category: string;
+  org_name: string | null;
+  required_secrets: { server: string; key: string; description?: string }[];
+};
+
+/** 推薦顧問的候選：公開加上使用者所屬組織的已上架顧問，固定依建立時間排序；只取公開欄位。 */
+export async function listRecommendableTemplates(db: Db, userId: string, excludeIds: string[]): Promise<RecommendCandidate[]> {
+  const { data: memberships, error: memberError } = await db.from('org_members').select('org_id').eq('user_id', userId);
+  if (memberError) throw memberError;
+  const orgIds = memberships.map((m) => m.org_id);
+  let query = db.from('agent_templates')
+    .select('id, name, description, category, org_id, mcp_servers, created_at, org:organizations(name)')
+    .eq('status', 'published');
+  query = orgIds.length ? query.or(`org_id.is.null,org_id.in.(${orgIds.join(',')})`) : query.is('org_id', null);
+  if (excludeIds.length) query = query.not('id', 'in', `(${excludeIds.join(',')})`);
+  const { data, error } = await query.order('created_at', { ascending: true });
+  if (error) throw error;
+  return data.map((row) => ({
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    category: row.category,
+    org_name: (row.org as unknown as { name: string } | null)?.name ?? null,
+    required_secrets: (row.mcp_servers as McpServer[]).flatMap((s) => (s.required_secrets ?? []).map((r) => ({ server: s.name, ...r }))),
+  }));
+}
+
 /** 一般成員只看得到已上架的；管理員看得到全部狀態（含待核准）。 */
 export async function listOrgTemplates(db: Db, userId: string, orgId: string): Promise<(PublicTemplate & { editable: boolean })[]> {
   const role = await requireMember(db, userId, orgId);
