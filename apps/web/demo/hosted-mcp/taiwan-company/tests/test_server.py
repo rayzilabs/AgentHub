@@ -14,6 +14,7 @@ os.environ.setdefault("AGENTHUB_PLATFORM_URL", "http://127.0.0.1:1")
 
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError  # noqa: E402
 
+import fia  # noqa: E402
 import gcis  # noqa: E402
 import server  # noqa: E402
 
@@ -29,9 +30,32 @@ class Tools(unittest.TestCase):
     def tearDown(self):
         gcis.fetch = self.orig
 
-    def test_lists_two_tools(self):
+    def test_lists_four_tools(self):
         names = sorted(t.name for t in asyncio.run(server.server.list_tools()))
-        self.assertEqual(names, ["lookup_ubn", "search_companies"])
+        self.assertEqual(names, ["get_directors", "lookup_tax_registration", "lookup_ubn", "search_companies"])
+
+    def test_accounting_calls_still_work(self):
+        # 會計稅務顧問的 skill 只用 lookup_ubn(ubn) 與 search_companies(keyword)：新參數都要是選填
+        tools = {t.name: t for t in asyncio.run(server.server.list_tools())}
+        self.assertEqual(tools["lookup_ubn"].input_schema["required"], ["ubn"])
+        self.assertEqual(tools["search_companies"].input_schema["required"], ["keyword"])
+        calls = []
+        gcis.fetch = lambda api_id, filter_expr, top=50: calls.append(filter_expr) or []
+        call("search_companies", {"keyword": "台灣積體電路"})
+        self.assertEqual(calls, ["Company_Name like 台灣積體電路 and Company_Status eq 01"])
+
+    def test_tax_api_down_is_readable_tool_error(self):
+        orig = fia.fetch
+        def down(ubn):
+            raise fia.FiaError("財政部稅籍 API 暫時連不上")
+        fia.fetch = down
+        try:
+            with self.assertRaises(ToolError) as cm:
+                call("lookup_tax_registration", {"ubn": "22099131"})
+        finally:
+            fia.fetch = orig
+        self.assertNotIsInstance(cm.exception, UnexpectedToolError)
+        self.assertIn("暫時連不上", str(cm.exception))
 
     def test_lookup_uses_gcis(self):
         gcis.fetch = lambda api_id, filter_expr, top=50: (

@@ -16,6 +16,7 @@ COMPANY = "5F64D864-61CB-4D0D-8AD9-492047CC1EA6"  # 公司登記基本資料-應
 COMPANY_ITEMS = "236EE382-4942-41A9-BD03-CA0709025E7C"  # 公司登記基本資料-應用三（營業項目）
 BUSINESS = "426D5542-5F05-43EB-83F9-F1300F14E1F1"  # 商業登記基本資料-應用三
 SEARCH = "6BBA2268-1367-4B42-9CCA-BC17499EBE8C"  # 公司名稱關鍵字查詢
+DIRECTORS = "4E5F7653-1B91-4DDC-99D5-468530FAE396"  # 公司登記董監事資料集
 
 VERIFY_URL = "https://findbiz.nat.gov.tw/"
 WEIGHTS = (1, 2, 1, 2, 1, 2, 4, 1)
@@ -63,6 +64,8 @@ def fetch(api_id: str, filter_expr: str, top: int = 50):
         raise GcisError(f"經濟部商工登記 API 暫時連不上（{e}），請稍後再查，或請使用者到 {VERIFY_URL} 查詢") from e
     if not raw.strip():
         return []
+    if "超出同時最大連線數量".encode("utf-8") in raw:
+        raise GcisError(f"經濟部商工登記 API 目前同時查詢的人太多，請過幾秒再查，或請使用者到 {VERIFY_URL} 查詢")
     try:
         rows = json.loads(raw.decode("utf-8"))
     except ValueError as e:  # 含 UnicodeDecodeError 與 JSONDecodeError
@@ -146,14 +149,23 @@ def lookup_ubn(ubn: str, api=fetch) -> dict:
     return result
 
 
-def search_companies(keyword: str, api=fetch) -> dict:
+def search_companies(keyword: str, api=fetch, include_inactive: bool = False) -> dict:
     keyword = (keyword or "").strip()
     if len(keyword) < 2 or not re.fullmatch(r"[\w㐀-鿿（）()．.、&\-]+", keyword):
         raise ValueError("公司名稱關鍵字至少 2 個字，只能有文字、數字與括號，不能有空白")
-    rows = api(SEARCH, f"Company_Name like {keyword} and Company_Status eq 01", top=20)
+    if include_inactive:
+        # API 一定要帶狀態代碼（01 核准設立～33），要找已解散、破產、廢止的公司只能逐一查再合併；
+        # 經濟部限制同時連線數（6 條會回「超出同時最大連線數量」，3 條實測正常）
+        with ThreadPoolExecutor(3) as pool:
+            batches = pool.map(lambda code: api(SEARCH, f"Company_Name like {keyword} and Company_Status eq {code:02d}", top=20), range(1, 34))
+            rows = [r for batch in batches for r in batch][:50]
+        note = "含已解散、撤銷、廢止、破產等所有狀態的公司（最多 50 筆）；商業（行號）的名稱搜尋需要授權，請改用統編查或到公示資料查詢網站"
+    else:
+        rows = api(SEARCH, f"Company_Name like {keyword} and Company_Status eq 01", top=20)
+        note = "只列核准設立（營業中）的公司；商業（行號）的名稱搜尋需要授權，請改用統編查或到公示資料查詢網站"
     return {
         "keyword": keyword,
-        "note": "只列核准設立（營業中）的公司；商業（行號）的名稱搜尋需要授權，請改用統編查或到公示資料查詢網站",
+        "note": note,
         "verify_url": VERIFY_URL,
         "results": [{
             "ubn": r.get("Business_Accounting_NO"),
@@ -163,3 +175,22 @@ def search_companies(keyword: str, api=fetch) -> dict:
             "address": r.get("Company_Location"),
         } for r in rows],
     }
+
+
+def get_directors(ubn: str, api=fetch) -> dict:
+    ubn = (ubn or "").strip()
+    result = {"ubn": ubn, "verify_url": VERIFY_URL, "legal_basis": "公司法第 393 條第 2 項：董事、監察人姓名及持股為應公開事項"}
+    if not valid_ubn(ubn):
+        result.update(found=False, directors=[], note="統一編號格式或檢查碼不對（要 8 碼數字），請再跟對方確認一次")
+        return result
+    rows = api(DIRECTORS, f"Business_Accounting_NO eq {ubn}")
+    result["directors"] = [{
+        "title": r.get("Person_Position_Name"),
+        "name": r.get("Person_Name"),
+        "juristic_person": r.get("Juristic_Person_Name") or None,
+        "shares": r.get("Person_Shareholding"),
+    } for r in rows]
+    result["found"] = bool(rows)
+    if not rows:
+        result["note"] = "查不到董監事資料：商業（行號）、分公司沒有董監事；公司則請到公示資料查詢網站確認"
+    return result

@@ -141,6 +141,47 @@ class SearchCompanies(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gcis.search_companies(bad, FakeApi({}))
 
+    def test_include_inactive_queries_every_status(self):
+        # API 規定一定要帶狀態代碼（01～33），所以要找已解散、破產的公司只能逐一查再合併
+        def api(api_id, filter_expr, top=50):
+            calls.append(filter_expr)
+            if filter_expr.endswith("eq 06"):
+                return [{"Business_Accounting_NO": "05086977", "Company_Name": "保裕建設股份有限公司", "Company_Status_Desc": "破產"}]
+            if filter_expr.endswith("eq 01"):
+                return [{"Business_Accounting_NO": "12345675", "Company_Name": "保裕建設開發有限公司", "Company_Status_Desc": "核准設立"}]
+            return []
+        calls = []
+        r = gcis.search_companies("保裕建設", api, include_inactive=True)
+        self.assertEqual(sorted(calls), [f"Company_Name like 保裕建設 and Company_Status eq {c:02d}" for c in range(1, 34)])
+        self.assertEqual([x["status"] for x in r["results"]], ["核准設立", "破產"])
+        self.assertNotIn("只列核准設立", r["note"])
+
+
+class Directors(unittest.TestCase):
+    ROWS = [
+        {"Person_Position_Name": "董事長", "Person_Name": "魏哲家", "Juristic_Person_Name": "", "Person_Shareholding": 7656724},
+        {"Person_Position_Name": "董事", "Person_Name": "葉俊顯", "Juristic_Person_Name": "行政院國家發展基金管理會", "Person_Shareholding": 1653709980},
+    ]
+
+    def test_directors_maps_fields(self):
+        api = FakeApi({gcis.DIRECTORS: self.ROWS})
+        r = gcis.get_directors("22099131", api)
+        self.assertEqual(api.calls, [(gcis.DIRECTORS, "Business_Accounting_NO eq 22099131")])
+        self.assertTrue(r["found"])
+        self.assertEqual(r["directors"][1], {"title": "董事", "name": "葉俊顯", "juristic_person": "行政院國家發展基金管理會", "shares": 1653709980})
+        self.assertIn("公司法第 393 條", r["legal_basis"])
+
+    def test_no_directors_explains_why(self):
+        r = gcis.get_directors("88539336", FakeApi({}))
+        self.assertFalse(r["found"])
+        self.assertIn("商業", r["note"])
+
+    def test_bad_checksum_skips_api(self):
+        api = FakeApi({})
+        r = gcis.get_directors("22099132", api)
+        self.assertFalse(r["found"])
+        self.assertEqual(api.calls, [])
+
 
 class ApiErrors(unittest.TestCase):
     def test_api_failure_raises_readable_error(self):
@@ -183,6 +224,13 @@ class Fetch(unittest.TestCase):
             self.respond(body)
             with self.assertRaises(gcis.GcisError, msg=body):
                 gcis.fetch(gcis.ENTITY, "NO eq 22099131")
+
+    def test_too_many_connections_says_busy(self):
+        # 2026-12-08 實測：同時 6 條連線時經濟部回這段純文字
+        self.respond("超出同時最大連線數量。".encode("utf-8"))
+        with self.assertRaises(gcis.GcisError) as cm:
+            gcis.fetch(gcis.SEARCH, "Company_Name like 保裕建設 and Company_Status eq 01")
+        self.assertIn("同時查詢的人太多", str(cm.exception))
 
     def test_network_error_becomes_gcis_error(self):
         def down(*_a, **_kw):
