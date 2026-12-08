@@ -11,17 +11,19 @@ export function NewProjectForm() {
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [createdId, setCreatedId] = useState<string | null>(null);
+  const [created, setCreated] = useState<{ id: string; name: string; problem: string } | null>(null);
   const hasProblem = problem.trim().length > 0;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    // 建立期間欄位還能改，所以推薦要用送出當下的值
+    const sent = { name: name.trim(), problem: problem.trim() };
     setBusy(true);
     setError(null);
     try {
-      const p = await api<{ id: string }>('/api/projects', { method: 'POST', json: { name } });
-      if (hasProblem) {
-        setCreatedId(p.id);
+      const p = await api<{ id: string }>('/api/projects', { method: 'POST', json: { name: sent.name } });
+      if (sent.problem) {
+        setCreated({ id: p.id, ...sent });
         router.refresh();
       } else {
         router.push(`/projects/${p.id}`);
@@ -32,7 +34,7 @@ export function NewProjectForm() {
     }
   }
 
-  if (createdId) return <AdvisorPicks project={{ id: createdId, name: name.trim() }} problem={problem.trim()} />;
+  if (created) return <AdvisorPicks project={{ id: created.id, name: created.name }} problem={created.problem} />;
 
   return (
     <form onSubmit={submit} className="space-y-3">
