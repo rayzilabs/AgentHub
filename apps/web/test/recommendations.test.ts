@@ -228,21 +228,36 @@ describe('recommendAdvisors', () => {
 });
 
 describe('POST /api/projects/:id/recommendations', () => {
-  it('problem 只有空白回 400', async () => {
+  async function post(body: unknown) {
     const user = await seedUser(db);
     const project = await createProject(db, user.id, 'p');
     const auth = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
     const { data } = await auth.auth.signInWithPassword({ email: user.email, password: user.password });
-    const res = await POST(
+    return POST(
       new Request(`https://p.test/api/projects/${project.id}/recommendations`, {
         method: 'POST',
         headers: { authorization: `Bearer ${data.session!.access_token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ problem: '   ' }),
+        body: JSON.stringify(body),
       }),
       { params: Promise.resolve({ id: project.id }) },
     );
+  }
+
+  it('problem 只有空白回 400', async () => {
+    const res = await post({ problem: '   ' });
     expect(res.status).toBe(400);
     expect((await res.json()).error).toContain('請描述想處理的問題');
+  });
+
+  it('problem 超過 500 字回 400', async () => {
+    const res = await post({ problem: 'a'.repeat(501) });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain('問題描述最多 500 字');
+  });
+
+  it('problem 不是字串回 400', async () => {
+    const res = await post({ problem: 123 });
+    expect(res.status).toBe(400);
   });
 });
 
