@@ -55,3 +55,13 @@ export async function recommendAdvisors(
   }));
   return { picks, uncovered };
 }
+
+const GAP_RETENTION_DAYS = 180;
+
+/** 刪掉超過 180 天的沒人接需求紀錄，回刪除筆數 */
+export async function purgeRoutingGaps(db: Db, now = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - GAP_RETENTION_DAYS * 86_400_000).toISOString();
+  const { data, error } = await db.from('routing_gaps').delete().lt('created_at', cutoff).select('id');
+  if (error) throw error;
+  return data.length;
+}
