@@ -88,6 +88,11 @@ class ParseUnit(unittest.TestCase):
         self.assertEqual(mol.parse_unit("陳詩茹即泰子企業行"), ("陳詩茹即泰子企業行", None))
         self.assertEqual(mol.parse_unit("台灣某某股份有限公司(台北分公司)"), ("台灣某某股份有限公司(台北分公司)", None))
 
+    def test_parse_unit_shop_suffix_and_label_prefix(self):
+        self.assertEqual(mol.parse_unit("王小明(泰子商行)"), ("王小明(泰子商行)", None))
+        self.assertEqual(mol.parse_unit("林大同(大同企業社)"), ("林大同(大同企業社)", None))
+        self.assertEqual(mol.parse_unit("某某有限公司(負責人：王大明)"), ("某某有限公司", "王大明"))
+
 
 class Search(Base):
     def test_labor_match_basis(self):
@@ -143,6 +148,18 @@ class Search(Base):
         self.assertEqual(r["records"][0]["unit_representative"], "張坤銘")
         self.assertIs(r["records"][0]["representative_match"], True)
 
+    def test_partial_search_matches_whole_unit_text(self):
+        shop = HEADER + "台北市,20260601,20260520,北市勞字第4號,王小明(泰子商行),勞動基準法第22條,工資未全額給付。,20000,\n"
+        fetch = FakeFetch({CODE["勞動基準法"]: (shop.encode("utf-8"), "utf-8")})
+        r = self.store(fetch).search("泰子商行")
+        self.assertEqual([(x["unit"], x["match"]) for x in r["records"]], [("王小明(泰子商行)", "名稱包含")])
+
+    def test_all_sources_failed_raises(self):
+        lookup = FakeLookup(fail={code for _, code in mol.SOURCES})
+        with self.assertRaises(common.SourceError) as cm:
+            self.store(FakeFetch({}), lookup).search("臺豪鋼鐵")
+        self.assertIn("勞動部", str(cm.exception))
+
     def test_name_too_short(self):
         with self.assertRaises(ValueError) as cm:
             self.store(labor_only()).search(" 台 ")
@@ -192,6 +209,36 @@ class Cache(Base):
         self.assertIn("HTTP 503", failed["就業服務法"]["error"])
         self.assertIsNone(failed["就業服務法"]["using_data_from"])
         self.assertEqual(r["total"], 3)
+
+    def test_failed_download_waits_30_minutes_before_retry(self):
+        fetch = FakeFetch({})
+        store = self.store(fetch)
+        store.search("臺豪鋼鐵")
+        self.clock += 29 * 60
+        store.search("臺豪鋼鐵")
+        self.assertEqual(fetch.calls.count(CODE["勞動基準法"]), 1)
+        self.clock += 2 * 60
+        store.search("臺豪鋼鐵")
+        self.assertEqual(fetch.calls.count(CODE["勞動基準法"]), 2)
+
+    def test_unexpected_refresh_error_is_recorded(self):
+        def broken(url, dest):
+            raise RuntimeError("意外錯誤")
+        store = self.store(broken)
+        store.search("臺豪鋼鐵")
+        self.assertIn("意外錯誤", store.errors[CODE["勞動基準法"]])
+
+    def test_corrupt_cache_falls_back_to_exact_lookup(self):
+        store = self.store(labor_only())
+        store.search("臺豪鋼鐵")
+        with open(os.path.join(self.tmp.name, CODE["勞動基準法"] + ".db"), "wb") as f:
+            f.write(b"not a database" * 100)
+        lookup = FakeLookup()
+        store.lookup = lookup
+        r = store.search("臺豪鋼鐵")
+        self.assertIn("完整名稱", r["methods"]["勞動基準法"])
+        self.assertIn((CODE["勞動基準法"], "臺豪鋼鐵"), lookup.calls)
+        self.assertIn("勞動基準法", [f["law"] for f in r["failed_sources"]])
 
     def test_bad_format_keeps_exact_lookup(self):
         fetch = FakeFetch({CODE["勞動基準法"]: ("<html>維護中</html>".encode("utf-8"), "utf-8")})

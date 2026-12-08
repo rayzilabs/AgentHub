@@ -65,6 +65,10 @@ def check(ubn, limit=30, key=None, api=fetch):
             raise MoenvError("環境部金鑰（MOENV_API_KEY）無效或已失效，請平台管理者到環境部資料開放平臺確認後重新設定；"
                              f"這次請使用者到 {VERIFY_URL} 用統編查詢") from e
         raise MoenvError(f"環境部資料開放平臺回了看不懂的內容（可能在維護），請稍後再查，或請使用者到 {VERIFY_URL} 查詢") from e
+    if any(str(row.get("ban") or "").strip() != ubn for row in rows):
+        # 篩選語法或欄位名稱不對時 API 會回別家的資料，不能當成這家的命中
+        raise MoenvError(f"環境部回傳的資料不是統編 {ubn} 的（篩選沒有作用，可能 API 改版），這次查不了；"
+                         f"請使用者到 {VERIFY_URL} 用統編查詢")
     records = [{label: (str(row.get(field) or "").strip() or None) for field, label in FIELDS.items()} for row in rows]
     total = data.get("total")
     return {

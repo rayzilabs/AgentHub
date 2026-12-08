@@ -34,6 +34,16 @@ class Check(unittest.TestCase):
         self.assertEqual(fsc.check("台積電", api)["records"], [])
         self.assertIn("上市櫃", by_code["coverage"])
 
+    def test_name_match_basis_and_no_substring_hits(self):
+        # CSV 的公司名稱是簡稱：只認股票代號、簡稱完全相同、或查詢名稱以簡稱開頭（標成可能同名）
+        api = api_for({L: LISTED, O: OTC})
+        self.assertEqual({r["match"] for r in fsc.check("6706", api)["records"]}, {"股票代號"})
+        self.assertEqual(fsc.check("中福", api)["records"][0]["match"], "簡稱相同")
+        prefix = fsc.check("惠特科技股份有限公司", api)["records"]
+        self.assertEqual({r["match"] for r in prefix}, {"名稱開頭和簡稱相同（可能同名，未確認）"})
+        self.assertEqual(fsc.check("台中福興股份有限公司", api)["records"], [])
+        self.assertEqual(fsc.check("股份有限公司", api)["records"], [])
+
     def test_one_market_down_is_listed(self):
         r = fsc.check("6706", api_for({L: LISTED}))
         self.assertEqual(len(r["records"]), 1)

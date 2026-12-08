@@ -59,6 +59,15 @@ class Check(unittest.TestCase):
         self.assertNotIn(KEY, json.dumps(r, ensure_ascii=False))
         self.assertIn("queried_at", r)
 
+    def test_env_rows_for_other_ubn_mean_filter_failed(self):
+        # 篩選沒作用時 API 會回別家的資料，不能當成這家的命中
+        other = dict(RECORD, ban="12345678")
+        body = json.dumps({"total": "2", "records": [RECORD, other]}, ensure_ascii=False)
+        with self.assertRaises(moenv.MoenvError) as cm:
+            moenv.check("22099131", key=KEY, api=returns(body))
+        self.assertIn("篩選", str(cm.exception))
+        self.assertIn("prtr.moenv.gov.tw", str(cm.exception))
+
     def test_env_bad_ubn(self):
         def boom(*a):
             raise AssertionError("檢查碼錯誤不該呼叫 API")

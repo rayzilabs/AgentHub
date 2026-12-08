@@ -20,7 +20,7 @@ import common  # noqa: E402
 import fsc  # noqa: E402
 import mol  # noqa: E402
 import server  # noqa: E402
-from test_mol import FakeLookup, labor_only  # noqa: E402
+from test_mol import FakeFetch, FakeLookup, labor_only  # noqa: E402
 
 
 def call(name, args):
@@ -50,6 +50,14 @@ class Tools(unittest.TestCase):
             call("check_labor_violations", {"name": "台"})
         self.assertNotIsInstance(cm.exception, UnexpectedToolError)
         self.assertIn("至少 2 個字", str(cm.exception))
+
+    def test_labor_all_failed_is_readable_tool_error(self):
+        server.STORE = mol.LaborStore(server.STORE.cache_dir, fetch=FakeFetch({}), spawn=lambda fn: fn(),
+                                      lookup=FakeLookup(fail={code for _, code in mol.SOURCES}))
+        with self.assertRaises(ToolError) as cm:
+            call("check_labor_violations", {"name": "臺豪鋼鐵"})
+        self.assertNotIsInstance(cm.exception, UnexpectedToolError)
+        self.assertIn("勞動部", str(cm.exception))
 
     def test_fsc_down_is_readable_tool_error(self):
         orig = fsc.fetch

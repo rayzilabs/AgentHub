@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 
 import common
 
@@ -32,6 +33,7 @@ SOURCES = [  # (法規, 開放資料代號)
 ]
 EXACT_ONLY = {"A17000000J-030227-POn"}  # 勞退條例：108 MB，代管機器下載不完
 MAX_AGE = 24 * 3600
+RETRY_AFTER = 30 * 60  # 下載失敗後隔多久再試（勞動部常中途斷線，不要每次查詢都重下載）
 PARTIAL = "名稱部分比對（整份下載的資料）"
 EXACT = ("完整名稱比對（勞動部 API）：只查得到名稱和傳入的完全相同、且名單沒寫負責人或負責人和 representative "
          "相同的紀錄；負責人換過、寫英文拼音或名稱寫法不同的查不到，請使用者到官網確認")
@@ -43,8 +45,10 @@ NAME_COLUMN = "事業單位名稱或負責人"
 AMOUNT_COLUMNS = ("罰鍰金額", "處分金額或滯納金")
 COLUMNS = ("law", "authority", "announce_date", "decision_date", "doc_no", "unit", "unit_name",
            "unit_representative", "article", "content", "amount", "note")
-# 括號裡是這些字時，是名稱的一部分（例如分公司），不是負責人
-ORG_HINTS = ("公司", "廠", "門市", "分店", "營業所", "辦事處", "工地")
+# 括號裡是這些字時，是名稱的一部分（例如分公司、行號），不是負責人
+ORG_HINTS = ("公司", "廠", "門市", "分店", "營業所", "辦事處", "工地", "商行", "商號", "商店", "企業社", "實業社",
+             "工程行", "工作室", "事務所", "診所", "餐廳")
+REP_LABEL = re.compile(r"^(負責人|代表人)\s*[:：]\s*")
 CJK = re.compile(r"[一-鿿]")
 
 
@@ -58,7 +62,7 @@ def parse_unit(raw):
     unit = _one_line(raw)
     m = re.fullmatch(r"(.+?)[(（]([^()（）]+)[)）]", unit)
     if m and not any(h in m.group(2) for h in ORG_HINTS):
-        return m.group(1).strip(), m.group(2).strip()
+        return m.group(1).strip(), REP_LABEL.sub("", m.group(2).strip())
     if "/" in unit:
         name, rep = unit.rsplit("/", 1)
         if name.strip() and rep.strip():
@@ -92,7 +96,7 @@ def _rows(reader, law, header):
         yield (law, cell(row, "主管機關"), _iso(cell(row, "公告日期")), _iso(cell(row, "處分日期")),
                cell(row, "處分字號"), _one_line(unit), name, rep, cell(row, "違法法規法條"),
                cell(row, "違反法規內容"), _amount(cell(row, amount_col)), cell(row, "備註說明") or None,
-               common.normalize(name))
+               common.normalize(name), common.normalize(unit))
 
 
 def import_csv(csv_path, charset, db_path, law):
@@ -102,13 +106,14 @@ def import_csv(csv_path, charset, db_path, law):
         os.remove(db_path)
     con = sqlite3.connect(db_path)
     try:
-        con.execute(f"create table records ({', '.join(COLUMNS)}, name_key)")
+        # name_key 判斷是否完全同名；unit_key（整串原文）給部分比對，名稱與負責人拆錯時也查得到
+        con.execute(f"create table records ({', '.join(COLUMNS)}, name_key, unit_key)")
         with open(csv_path, encoding=encoding, errors="replace", newline="") as f:
             reader = csv.reader(f)
             header = next(reader, None) or []
             if NAME_COLUMN not in [h.strip() for h in header]:
                 raise common.SourceError(f"檔案格式不符（找不到「{NAME_COLUMN}」欄），勞動部可能改了格式或網站維護中")
-            con.executemany(f"insert into records values ({', '.join('?' * (len(COLUMNS) + 1))})",
+            con.executemany(f"insert into records values ({', '.join('?' * (len(COLUMNS) + 2))})",
                             _rows(reader, law, header))
         con.commit()
     finally:
@@ -119,7 +124,7 @@ def datastore_lookup(code, unit):
     """勞動部 datastore：「事業單位名稱或負責人」完全等於 unit 的紀錄，回傳 (資料列, 資料更新時間)。"""
     query = urllib.parse.urlencode({"limit": 100, "filters": json.dumps({NAME_COLUMN: unit}, ensure_ascii=False)})
     try:
-        data = json.loads(common.get(f"{DATASTORE}{code}?{query}"))
+        data = json.loads(common.get(f"{DATASTORE}{code}?{query}", timeout=15))
         return data["result"]["records"], data.get("updateTime")
     except (ValueError, KeyError, TypeError) as e:
         raise common.SourceError("勞動部 API 回了看不懂的內容（可能在維護）") from e
@@ -143,6 +148,7 @@ class LaborStore:
         self.cache_dir, self.fetch, self.lookup, self.now, self.spawn = cache_dir, fetch, lookup, now, spawn
         self.locks = {code: threading.Lock() for _, code in SOURCES}
         self.errors = {}  # 代號 -> 最近一次下載失敗的原因
+        self.failed_at = {}  # 代號 -> 最近一次下載失敗的時間
 
     def _db(self, code):
         return os.path.join(self.cache_dir, f"{code}.db")
@@ -165,8 +171,10 @@ class LaborStore:
             os.replace(part_db, self._db(code))
             os.utime(self._db(code), (self.now(), self.now()))
             self.errors.pop(code, None)
-        except (common.SourceError, OSError, sqlite3.Error, csv.Error) as e:
+            self.failed_at.pop(code, None)
+        except Exception as e:  # noqa: BLE001 背景執行緒：任何錯誤都要記下來，查詢結果才看得到
             self.errors[code] = f"{law}資料下載失敗：{e}"
+            self.failed_at[code] = self.now()
             print(self.errors[code], file=sys.stderr, flush=True)  # 代管機器的日誌看得到
         finally:
             for path in (part_csv, part_db):
@@ -177,7 +185,8 @@ class LaborStore:
     def warm(self):
         """過期或沒下載過的資料在背景下載；伺服器啟動時與每次查詢時呼叫。"""
         for law, code in SOURCES:
-            if code not in EXACT_ONLY and not self._fresh(code) and not self.locks[code].locked():
+            recently_failed = self.now() - self.failed_at.get(code, float("-inf")) < RETRY_AFTER
+            if code not in EXACT_ONLY and not self._fresh(code) and not recently_failed and not self.locks[code].locked():
                 self.spawn(lambda law=law, code=code: self._refresh(law, code))
 
     def search(self, name, representative="", limit=30):
@@ -186,34 +195,41 @@ class LaborStore:
             raise ValueError("事業單位名稱至少 2 個字，例如「臺豪鋼鐵」；建議用商工登記上的完整名稱")
         limit = max(1, min(int(limit), 100))
         self.warm()
-        records, total, methods, data_as_of, failed = [], 0, {}, {}, []
+        records, total, methods, data_as_of, failed, exact = [], 0, {}, {}, [], []
         for law, code in SOURCES:
             db = self._db(code)
             if code in EXACT_ONLY or not os.path.exists(db):
-                methods[law] = EXACT
-                try:
-                    rows, updated = self._exact(law, code, name, representative)
-                except common.SourceError as e:
-                    failed.append({"law": law, "error": f"{law}查詢失敗：{e}", "using_data_from": None})
-                    continue
-                data_as_of[law] = updated
-                total += len(rows)
-                records += [self._record(row, key, representative) for row in rows]
+                exact.append((law, code))
+                continue
+            try:
+                count, rows = self._partial(db, key, limit)
+            except sqlite3.DatabaseError as e:  # 本機檔壞掉：刪掉讓背景重下載，這次改用完整比對
+                failed.append({"law": law, "error": f"{law}本機資料損壞（{e}），改用完整名稱比對", "using_data_from": None})
+                self._discard(db)
+                exact.append((law, code))
                 continue
             methods[law] = PARTIAL
             data_as_of[law] = common.taipei_iso(os.path.getmtime(db))
             if code in self.errors:
                 failed.append({"law": law, "error": self.errors[code], "using_data_from": data_as_of[law]})
-            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-            try:
-                total += con.execute("select count(*) from records where instr(name_key, ?) > 0", (key,)).fetchone()[0]
-                rows = con.execute(
-                    f"select {', '.join(COLUMNS)}, name_key from records where instr(name_key, ?) > 0 "
-                    "order by name_key = ? desc, decision_date desc limit ?", (key, key, limit)).fetchall()
-            finally:
-                con.close()
+            total += count
             records += [self._record(row, key, representative) for row in rows]
 
+        # datastore 完整比對彼此獨立，並行查，避免剛部署時 7 份依序查超過工具呼叫的時限
+        with ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(lambda lc: self._exact_or_error(*lc, name, representative), exact))
+        for (law, code), result in zip(exact, results):
+            methods[law] = EXACT
+            if isinstance(result, common.SourceError):
+                failed.append({"law": law, "error": f"{law}查詢失敗：{result}", "using_data_from": None})
+                continue
+            rows, data_as_of[law] = result
+            total += len(rows)
+            records += [self._record(row, key, representative) for row in rows]
+
+        if not data_as_of:
+            reasons = "；".join(f["error"] for f in failed)
+            raise common.SourceError(f"勞動部的資料這次都查不到（{reasons}），請稍後再查，或請使用者到 {VERIFY_URL} 查詢")
         records.sort(key=lambda r: r["decision_date"] or "", reverse=True)
         records.sort(key=lambda r: r["match"] != "完全同名")
         return {
@@ -222,6 +238,31 @@ class LaborStore:
             "sources": [{"law": law, "url": DOWNLOAD + code} for law, code in SOURCES],
             "verify_url": VERIFY_URL, "coverage": COVERAGE, "failed_sources": failed,
         }
+
+    @staticmethod
+    def _partial(db, key, limit):
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        try:
+            count = con.execute("select count(*) from records where instr(unit_key, ?) > 0", (key,)).fetchone()[0]
+            rows = con.execute(
+                f"select {', '.join(COLUMNS)}, name_key from records where instr(unit_key, ?) > 0 "
+                "order by name_key = ? desc, decision_date desc limit ?", (key, key, limit)).fetchall()
+        finally:
+            con.close()
+        return count, rows
+
+    @staticmethod
+    def _discard(db):
+        try:
+            os.remove(db)
+        except OSError:
+            pass
+
+    def _exact_or_error(self, law, code, name, representative):
+        try:
+            return self._exact(law, code, name, representative)
+        except common.SourceError as e:
+            return e
 
     def _exact(self, law, code, name, representative):
         units = [name.strip()] + ([f"{name.strip()}({representative.strip()})"] if representative.strip() else [])
@@ -235,8 +276,8 @@ class LaborStore:
 
     @staticmethod
     def _record(row, key, representative):
-        record = dict(zip(COLUMNS, row[:-1]))
-        record["match"] = "完全同名" if row[-1] == key else "名稱包含"
+        record = dict(zip(COLUMNS, row))
+        record["match"] = "完全同名" if row[len(COLUMNS)] == key else "名稱包含"
         rep, given = record["unit_representative"], (representative or "").strip()
         if not rep or not given or (CJK.search(given) and not CJK.search(rep)):
             record["representative_match"] = None  # 沒資料可比，或英文拼音不和中文姓名比
