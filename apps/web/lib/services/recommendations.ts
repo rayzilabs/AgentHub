@@ -21,7 +21,13 @@ export async function recommendAdvisors(
   const { data: hired, error } = await db.from('agent_instances').select('template_id').eq('project_id', projectId).not('template_id', 'is', null);
   if (error) throw error;
   const candidates = await listRecommendableTemplates(db, userId, hired.map((r) => r.template_id as string));
-  if (candidates.length === 0) return { picks: [], uncovered: '' };
+  const log = (fields: { picks?: number; uncovered?: boolean; error?: string }) => console.log(JSON.stringify({
+    event: 'recommend', project_id: projectId, candidates: candidates.length, ...fields, ms: Date.now() - started,
+  }));
+  if (candidates.length === 0) {
+    log({ picks: 0, uncovered: false });
+    return { picks: [], uncovered: '' };
+  }
 
   const byRef = new Map(candidates.map((c, i) => [`a${i + 1}`, c]));
   const catalog = [...byRef].map(([ref, c]) => ({ ref, name: c.name, category: c.category, description: c.description }));
@@ -30,7 +36,7 @@ export async function recommendAdvisors(
   try {
     result = await ask({ projectName: project.name, problem, catalog });
   } catch (e) {
-    console.log(JSON.stringify({ event: 'recommend_failed', project_id: projectId, error: e instanceof Error ? e.message : String(e) }));
+    log({ error: e instanceof Error ? e.message : String(e) });
     throw new HttpError(503, RECOMMEND_FAILED);
   }
 
@@ -46,13 +52,11 @@ export async function recommendAdvisors(
 
   const uncovered = result.uncovered.trim();
   if (uncovered) {
-    const { error: gapError } = await db.from('routing_gaps').insert({ summary: uncovered.slice(0, MAX_GAP_LENGTH) });
+    const { error: gapError } = await db.from('routing_gaps').insert({ summary: Array.from(uncovered).slice(0, MAX_GAP_LENGTH).join('') });
     if (gapError) console.error('記錄 routing_gaps 失敗', gapError.message);
   }
 
-  console.log(JSON.stringify({
-    event: 'recommend', project_id: projectId, candidates: candidates.length, picks: picks.length, uncovered: uncovered !== '', ms: Date.now() - started,
-  }));
+  log({ picks: picks.length, uncovered: uncovered !== '' });
   return { picks, uncovered };
 }
 
