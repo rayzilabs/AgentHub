@@ -156,6 +156,32 @@ class SearchCompanies(unittest.TestCase):
         self.assertEqual([x["status"] for x in r["results"]], ["核准設立", "破產"])
         self.assertNotIn("只列核准設立", r["note"])
 
+    def test_include_inactive_keeps_results_when_some_statuses_fail(self):
+        def api(api_id, filter_expr, top=50):
+            if filter_expr.endswith("eq 06"):
+                return [{"Business_Accounting_NO": "05086977", "Company_Name": "保裕建設股份有限公司", "Company_Status_Desc": "破產"}]
+            if filter_expr.endswith(("eq 02", "eq 03")):
+                raise gcis.GcisError("經濟部商工登記 API 暫時連不上")
+            return []
+        r = gcis.search_companies("保裕建設", api, include_inactive=True)
+        self.assertEqual([x["status"] for x in r["results"]], ["破產"])
+        self.assertIn("2 種登記狀態這次沒查成", r["note"])
+
+    def test_include_inactive_all_failed_raises(self):
+        def down(api_id, filter_expr, top=50):
+            raise gcis.GcisError("經濟部商工登記 API 暫時連不上")
+        with self.assertRaises(gcis.GcisError):
+            gcis.search_companies("保裕建設", down, include_inactive=True)
+
+    def test_include_inactive_marks_truncation(self):
+        def many(api_id, filter_expr, top=50):
+            code = filter_expr[-2:]
+            return [{"Business_Accounting_NO": f"{code}{i:06d}", "Company_Name": f"保裕建設{code}{i}", "Company_Status_Desc": code} for i in range(2)]
+        r = gcis.search_companies("保裕建設", many, include_inactive=True)
+        self.assertEqual(len(r["results"]), 50)
+        self.assertIs(r["truncated"], True)
+        self.assertIs(gcis.search_companies("保裕建設", lambda *a, **k: [], include_inactive=True)["truncated"], False)
+
 
 class Directors(unittest.TestCase):
     ROWS = [
@@ -231,6 +257,36 @@ class Fetch(unittest.TestCase):
         with self.assertRaises(gcis.GcisError) as cm:
             gcis.fetch(gcis.SEARCH, "Company_Name like 保裕建設 and Company_Status eq 01")
         self.assertIn("同時查詢的人太多", str(cm.exception))
+
+    def test_too_many_connections_retries_once(self):
+        bodies = ["超出同時最大連線數量。".encode("utf-8"), '[{"TYPE": "公司"}]'.encode("utf-8")]
+        gcis.urllib.request.urlopen = lambda *a, **kw: FakeResponse(bodies.pop(0))
+        orig_sleep = gcis.time.sleep
+        gcis.time.sleep = lambda s: None
+        self.addCleanup(setattr, gcis.time, "sleep", orig_sleep)
+        self.assertEqual(gcis.fetch(gcis.SEARCH, "Company_Name like 保裕建設 and Company_Status eq 01"), [{"TYPE": "公司"}])
+
+    def test_at_most_three_connections_at_once(self):
+        # 經濟部限制同時連線數，所有工具（含模型並行呼叫）共用 3 條
+        import threading
+        import time as _time
+        active, peak, lock = [0], [0], threading.Lock()
+
+        def slow(*a, **kw):
+            with lock:
+                active[0] += 1
+                peak[0] = max(peak[0], active[0])
+            _time.sleep(0.05)
+            with lock:
+                active[0] -= 1
+            return FakeResponse(b"[]")
+        gcis.urllib.request.urlopen = slow
+        threads = [threading.Thread(target=gcis.fetch, args=(gcis.ENTITY, "NO eq 22099131")) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertLessEqual(peak[0], 3)
 
     def test_network_error_becomes_gcis_error(self):
         def down(*_a, **_kw):
