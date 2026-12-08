@@ -90,16 +90,16 @@ describe('listRecommendableTemplates', () => {
     expect(ids).not.toContain(c);
   });
 
-  it('攤平需要的金鑰、不帶不公開欄位', async () => {
+  it('只帶公開欄位：沒有 system prompt、skill 檔路徑與 MCP 連線設定', async () => {
     const user = await seedUser(db);
     const a = await template(user.id, {
       mcp_servers: [{ name: 'crm', transport: 'http', url: 'https://x', required_secrets: [{ key: 'TOKEN', description: 'CRM 金鑰' }] }],
     });
 
     const hit = (await listRecommendableTemplates(db, user.id, [])).find((t) => t.id === a)!;
-    expect(hit.required_secrets).toEqual([{ server: 'crm', key: 'TOKEN', description: 'CRM 金鑰' }]);
     expect(hit).not.toHaveProperty('system_prompt');
-    expect(hit).not.toHaveProperty('mcp_servers');
+    expect(hit).not.toHaveProperty('skills_zip_path');
+    expect(hit.mcp_servers).toEqual([{ name: 'crm', transport: 'http', required_secrets: [{ key: 'TOKEN', description: 'CRM 金鑰' }] }]);
   });
 });
 
@@ -285,19 +285,10 @@ describe('GET /api/cron/routing-gaps', () => {
   afterEach(() => vi.unstubAllEnvs());
   const call = (auth?: string) => cronGET(new Request('https://p.test/api/cron/routing-gaps', { headers: auth ? { authorization: auth } : {} }), {});
 
+  // 密鑰檢查的各種情況在 hosted-cron.test.ts 測共用的 requireCronSecret；這裡只確認有接上
   it('沒帶密鑰回 401', async () => {
     vi.stubEnv('CRON_SECRET', 'secret');
     expect((await call()).status).toBe(401);
-  });
-
-  it('密鑰不符回 401', async () => {
-    vi.stubEnv('CRON_SECRET', 'secret');
-    expect((await call('Bearer wrong')).status).toBe(401);
-  });
-
-  it('沒設定 CRON_SECRET 回 503', async () => {
-    vi.stubEnv('CRON_SECRET', '');
-    expect((await call('Bearer x')).status).toBe(503);
   });
 
   it('密鑰正確回 200 與刪除筆數', async () => {
