@@ -19,8 +19,7 @@ class FscError(Exception):
 fetch = common.get
 
 
-def check(keyword, api=None):
-    api = api or fetch
+def check(keyword, api=fetch):
     key = common.normalize(keyword)
     if len(key) < 2:
         raise ValueError("請用股票代號或公司名稱（至少 2 個字）查，例如「6706」或「惠特」")
