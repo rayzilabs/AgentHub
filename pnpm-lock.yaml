@@ -168,6 +168,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@ai-sdk/google-vertex':
+        specifier: ^5.0.101
+        version: 5.0.101(supports-color@7.2.0)(zod@4.6.5)
       '@ai-sdk/react':
         specifier: ^4.0.129
         version: 4.0.129(react@19.2.8)(zod@4.6.5)
