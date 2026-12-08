@@ -7,6 +7,7 @@ select plan(8);
 select has_table('public', 'routing_gaps', '有 routing_gaps');
 select ok((select relrowsecurity from pg_class where oid = 'public.routing_gaps'::regclass), 'routing_gaps 開啟 RLS');
 select is((select count(*)::int from pg_policies where schemaname = 'public' and tablename = 'routing_gaps'), 0, 'routing_gaps 沒有任何 policy');
+-- runtime 帳號用 authenticated 角色，所以這裡也涵蓋「runtime 帳號碰不到」
 select ok(
   not has_table_privilege('anon', 'public.routing_gaps', 'select')
   and not has_table_privilege('anon', 'public.routing_gaps', 'insert')
