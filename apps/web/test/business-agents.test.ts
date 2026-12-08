@@ -114,6 +114,30 @@ const AGENTS: Record<string, AgentSpec> = {
       'greenQQQ/bidding-radar-concept', 'msitarzewski/agency-agents', 'MIT',
     ],
   },
+  counterparty: {
+    skills: [
+      'counterparty-documents', 'dd-report', 'dd-setup', 'entity-verification', 'litigation-check', 'public-records-check',
+    ],
+    mcpServers: [
+      { name: 'taiwan-company', transport: 'remote', hosted: true, required_secrets: [] },
+      { name: 'taiwan-counterparty', transport: 'remote', hosted: true, required_secrets: [] },
+      { name: 'taiwan-law', transport: 'remote', hosted: true, required_secrets: [] },
+    ],
+    toolNames: [
+      'taiwan_company__lookup_ubn', 'taiwan_company__get_directors', 'taiwan_company__lookup_tax_registration',
+      'taiwan_counterparty__check_labor_violations', 'taiwan_counterparty__check_environmental_penalties',
+      'taiwan_law__search_taiwan_judgments',
+    ],
+    playbook: 'dd-playbook',
+    noticeMentions: [
+      'davideldersveld/Finance-for-Cowork', 'MIT', 'duhu2000/financial-services-qcc', 'Apache License 2.0',
+      'anthropics/financial-services-plugins', 'anthropics/knowledge-work-plugins', 'broomva/open-kyb',
+      'paulieb89/uk-due-diligence-mcp',
+    ],
+    descriptionPattern: /時用|用：/,
+    // 外國 KYC／KYB 制度（美國制裁名單、政治人物名單、受益所有人申報、英國公司登記、中國工商與失信名單）
+    bannedPattern: /OFAC|\bPEP\b|\bUBO\b|Companies House|USCC|失信被执行|统一社会信用代码|\bSEC\b/,
+  },
   marketing: {
     skills: [
       'campaign-plan', 'copywriting', 'customer-competitor-research', 'line-official-account',
