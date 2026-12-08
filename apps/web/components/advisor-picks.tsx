@@ -157,7 +157,7 @@ export function AdvisorPicks({ project, problem }: { project: { id: string; name
       </ul>
       {uncovered}
       <div className="flex flex-wrap items-center gap-3">
-        {enterLink('略過，進入專案')}
+        {enterLink(done.size > 0 ? '進入專案' : '略過，進入專案')}
         <button disabled={busy || pending === 0} className="btn btn-primary min-h-12">
           {busy ? '加入中…' : `加入 ${pending} 位並進入`}
         </button>
