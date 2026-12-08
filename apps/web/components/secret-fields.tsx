@@ -1,13 +1,8 @@
 'use client';
 
-import type { McpServer } from '@/lib/schemas';
+import type { NeededSecret } from '@/lib/secrets';
 
-export type NeededSecret = { server: string; key: string; description?: string };
 export type SecretValues = Record<string, Record<string, string>>;
-
-export function neededSecrets(servers: Pick<McpServer, 'name' | 'required_secrets'>[]): NeededSecret[] {
-  return servers.flatMap((s) => (s.required_secrets ?? []).map((r) => ({ server: s.name, ...r })));
-}
 
 export function SecretFields({ needed, values, onChange }: { needed: NeededSecret[]; values: SecretValues; onChange: (v: SecretValues) => void }) {
   if (needed.length === 0) return null;

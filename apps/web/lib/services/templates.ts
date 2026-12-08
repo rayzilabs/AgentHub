@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import { HttpError } from '@/lib/http';
 import { requirementsProblems } from '@/lib/requirements';
+import { neededSecrets, type NeededSecret } from '@/lib/secrets';
 import type { McpServer, TemplateInput, TemplatePatch } from '@/lib/schemas';
 import { parseSkillsZip, SkillZipError, type SkillMeta } from '@/lib/skills-zip';
 import type { Db } from '@/lib/supabase/admin';
@@ -78,7 +79,7 @@ export async function listPublishedTemplates(db: Db): Promise<PublicTemplate[]> 
 export type RecommendCandidate = {
   id: string; name: string; description: string; category: string;
   org_name: string | null;
-  required_secrets: { server: string; key: string; description?: string }[];
+  required_secrets: NeededSecret[];
 };
 
 /** 推薦顧問的候選：公開加上使用者所屬組織的已上架顧問，固定依建立時間排序；只取公開欄位。 */
@@ -99,7 +100,7 @@ export async function listRecommendableTemplates(db: Db, userId: string, exclude
     description: row.description,
     category: row.category,
     org_name: (row.org as unknown as { name: string } | null)?.name ?? null,
-    required_secrets: (row.mcp_servers as McpServer[]).flatMap((s) => (s.required_secrets ?? []).map((r) => ({ server: s.name, ...r }))),
+    required_secrets: neededSecrets(row.mcp_servers as McpServer[]),
   }));
 }
 
