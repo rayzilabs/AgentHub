@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/lib/client-api';
 import type { McpServer } from '@/lib/schemas';
-import { neededSecrets } from '@/lib/secrets';
-import { SecretFields, type SecretValues } from './secret-fields';
+import { neededSecrets, type SecretValues } from '@/lib/secrets';
+import { SecretFields } from './secret-fields';
 
 type ProjectOption = { id: string; name: string };
 /** 只需要 MCP 名稱與需要的金鑰；不會拿到創作者的指令、網址或 headers。 */
