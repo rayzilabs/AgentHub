@@ -148,7 +148,7 @@ AgentHub 的賣點是「跨專業的問題，讓多位顧問在同一個專案�
 ```ts
 {
   picks: {
-    template_id: string; name: string; category: string; description: string;
+    id: string; name: string; category: string; description: string;
     org_name: string | null;
     required_secrets: { server: string; key: string; description?: string }[];
     reason: string;

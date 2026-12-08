@@ -76,6 +76,7 @@ runtime 不再持有平台金鑰。每個專案在 Supabase Auth 有一個系統
 | `organizations` | ❌ | ❌ | ❌ | ❌ | 組織；只有 Vercel（`service_role`）讀寫 |
 | `org_members` | ❌ | ❌ | ❌ | ❌ | 組織成員與角色；只有 Vercel（`service_role`）讀寫 |
 | `org_invitations` | ❌ | ❌ | ❌ | ❌ | 組織邀請；只有 Vercel（`service_role`）讀寫 |
+| `routing_gaps` | ❌ | ❌ | ❌ | ❌ | 推薦顧問時沒人接的需求摘要（不含問題原文）；只有 Vercel（`service_role`）讀寫，anon／authenticated／runtime 都碰不到，保留 180 天 |
 | `org_instance_problem` | | | | | `security definer`，回答一位顧問現在能不能呼叫（null／`not_member`／`unpublished`）；給 `agent_instances` 的 policy 用，所以 `authenticated` 能執行（取捨見第 7 節） |
 | `project_instance_problems` | | | | | 列出專案裡被擋的組織顧問與原因，給專案畫面用；只有 `service_role` 能執行 |
 | Storage `skills` | 只能下載 | ❌ | ❌ | ❌ | 只限自己專案租用的顧問的 skill zip；policy 查的是 `agent_instances`，被擋的組織顧問的 zip 跟著下載不到（例外：同一張通行證之前下載過的會從快取拿到，見第 7 節） |
