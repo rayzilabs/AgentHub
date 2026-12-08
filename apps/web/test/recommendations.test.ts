@@ -1,9 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GET as cronGET } from '@/app/api/cron/routing-gaps/route';
 import { POST } from '@/app/api/projects/[id]/recommendations/route';
 import type { AskRecommender, ModelPicks } from '@/lib/recommend-model';
 import { createProject, hireAgent } from '@/lib/services/projects';
-import { RECOMMEND_FAILED, recommendAdvisors } from '@/lib/services/recommendations';
+import { RECOMMEND_FAILED, purgeRoutingGaps, recommendAdvisors } from '@/lib/services/recommendations';
 import { createTemplate, listRecommendableTemplates, publishTemplate } from '@/lib/services/templates';
 import { seedUser, testDb } from './helpers';
 
@@ -243,5 +244,39 @@ describe('POST /api/projects/:id/recommendations', () => {
     );
     expect(res.status).toBe(400);
     expect((await res.json()).error).toContain('請描述想處理的問題');
+  });
+});
+
+describe('purgeRoutingGaps', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('只刪 180 天前的列', async () => {
+    const day = 86_400_000;
+    const tag = crypto.randomUUID();
+    const old = `舊-${tag}`;
+    const fresh = `新-${tag}`;
+    await db.from('routing_gaps').insert([
+      { summary: old, created_at: new Date(Date.now() - 181 * day).toISOString() },
+      { summary: fresh, created_at: new Date(Date.now() - 179 * day).toISOString() },
+    ]);
+    try {
+      expect(await purgeRoutingGaps(db)).toBeGreaterThanOrEqual(1);
+      const { data } = await db.from('routing_gaps').select('summary').in('summary', [old, fresh]);
+      expect(data?.map((r) => r.summary)).toEqual([fresh]);
+    } finally {
+      await db.from('routing_gaps').delete().in('summary', [old, fresh]);
+    }
+  });
+
+  it('cron 沒帶密鑰回 401', async () => {
+    vi.stubEnv('CRON_SECRET', 'secret');
+    const res = await cronGET(new Request('https://p.test/api/cron/routing-gaps'), {});
+    expect(res.status).toBe(401);
+  });
+
+  it('沒設定 CRON_SECRET 回 503', async () => {
+    vi.stubEnv('CRON_SECRET', '');
+    const res = await cronGET(new Request('https://p.test/api/cron/routing-gaps', { headers: { authorization: 'Bearer x' } }), {});
+    expect(res.status).toBe(503);
   });
 });
