@@ -1,6 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { createClient } from '@supabase/supabase-js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { POST } from '@/app/api/projects/[id]/recommendations/route';
+import type { AskRecommender, ModelPicks } from '@/lib/recommend-model';
+import { createProject, hireAgent } from '@/lib/services/projects';
+import { RECOMMEND_FAILED, recommendAdvisors } from '@/lib/services/recommendations';
 import { createTemplate, listRecommendableTemplates, publishTemplate } from '@/lib/services/templates';
 import { seedUser, testDb } from './helpers';
+
+const control = vi.hoisted(() => ({ forceEmpty: false }));
+
+vi.mock('@/lib/services/templates', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/services/templates')>();
+  return { ...real, listRecommendableTemplates: (...args: Parameters<typeof real.listRecommendableTemplates>) => (control.forceEmpty ? Promise.resolve([]) : real.listRecommendableTemplates(...args)) };
+});
+
+vi.mock('@/lib/recommend-model', () => ({
+  createRecommender: () => async () => { throw new Error('不該呼叫模型'); },
+}));
 
 const db = testDb();
 
@@ -83,5 +99,149 @@ describe('listRecommendableTemplates', () => {
     expect(hit.required_secrets).toEqual([{ server: 'crm', key: 'TOKEN', description: 'CRM 金鑰' }]);
     expect(hit).not.toHaveProperty('system_prompt');
     expect(hit).not.toHaveProperty('mcp_servers');
+  });
+});
+
+describe('recommendAdvisors', () => {
+  const created: string[] = [];
+  afterEach(async () => {
+    control.forceEmpty = false;
+    if (created.length) await db.from('routing_gaps').delete().in('summary', created.splice(0));
+  });
+
+  function fakeAsk(make: (catalog: { ref: string; name: string; category: string; description: string }[]) => ModelPicks) {
+    const calls: Parameters<AskRecommender>[0][] = [];
+    const ask: AskRecommender = async (input) => { calls.push(input); return make(input.catalog); };
+    return { ask, calls };
+  }
+
+  async function setup(n = 1) {
+    const user = await seedUser(db);
+    const project = await createProject(db, user.id, 'p');
+    const tag = crypto.randomUUID();
+    const ids: string[] = [];
+    for (let i = 0; i < n; i++) ids.push(await template(user.id, { name: `顧問-${tag}-${i}`, description: `說明-${tag}-${i}`, system_prompt: `SECRET-${tag}-${i}` }));
+    const refOf = (calls: Parameters<AskRecommender>[0][], i: number) => calls[0].catalog.find((c) => c.name === `顧問-${tag}-${i}`)!.ref;
+    return { user, project, ids, tag, refOf };
+  }
+
+  it('非擁有者回 404', async () => {
+    const owner = await seedUser(db);
+    const other = await seedUser(db);
+    const project = await createProject(db, owner.id, 'p');
+    const { ask } = fakeAsk(() => ({ picks: [], uncovered: '' }));
+    await expect(recommendAdvisors(db, other.id, project.id, '問題', ask)).rejects.toMatchObject({ status: 404, message: '找不到這個專案' });
+  });
+
+  it('送給模型的只有公開欄位', async () => {
+    const { user, project, ids, tag } = await setup();
+    const { ask, calls } = fakeAsk(() => ({ picks: [], uncovered: '' }));
+    await recommendAdvisors(db, user.id, project.id, '問題', ask);
+    const { catalog } = calls[0];
+    for (const c of catalog) expect(Object.keys(c).sort()).toEqual(['category', 'description', 'name', 'ref']);
+    expect(catalog.map((c) => c.ref).slice(0, 2)).toEqual(['a1', 'a2']);
+    const json = JSON.stringify(catalog);
+    expect(json).not.toContain(ids[0]);
+    expect(json).not.toContain(`SECRET-${tag}`);
+  });
+
+  it('把 ref 對回顧問', async () => {
+    const user = await seedUser(db);
+    const project = await createProject(db, user.id, 'p');
+    const a = await template(user.id, { name: '對回測試', mcp_servers: [{ name: 'crm', transport: 'http', url: 'https://x', required_secrets: [{ key: 'TOKEN' }] }] });
+    const { ask } = fakeAsk((cat) => ({ picks: [{ ref: cat.find((c) => c.name === '對回測試')!.ref, reason: 'r' }], uncovered: '' }));
+    const out = await recommendAdvisors(db, user.id, project.id, '問題', ask);
+    const hit = out.picks.find((p) => p.id === a)!;
+    expect(hit.reason).toBe('r');
+    expect(hit.required_secrets).toEqual([{ server: 'crm', key: 'TOKEN' }]);
+    expect(hit).toHaveProperty('org_name');
+  });
+
+  it('不認得的 ref、重複的 ref、超過 4 位', async () => {
+    const { user, project, ids, refOf } = await setup(5);
+    // 先取得 ref，再用第二次呼叫回傳
+    const probe = fakeAsk(() => ({ picks: [], uncovered: '' }));
+    await recommendAdvisors(db, user.id, project.id, '問題', probe.ask);
+    const [A, B, C, D, E] = [0, 1, 2, 3, 4].map((i) => refOf(probe.calls, i));
+    const second = fakeAsk(() => ({ picks: ['zz', A, A, B, C, D, E].map((ref) => ({ ref, reason: 'x' })), uncovered: '' }));
+    const out = await recommendAdvisors(db, user.id, project.id, '問題', second.ask);
+    expect(out.picks.map((p) => p.id)).toEqual([ids[0], ids[1], ids[2], ids[3]]);
+  });
+
+  it('排除專案已有的顧問', async () => {
+    const { user, project, ids, tag } = await setup(2);
+    await hireAgent(db, user.id, project.id, ids[0], {});
+    const { ask, calls } = fakeAsk(() => ({ picks: [], uncovered: '' }));
+    await recommendAdvisors(db, user.id, project.id, '問題', ask);
+    const names = calls[0].catalog.map((c) => c.name);
+    expect(names).not.toContain(`顧問-${tag}-0`);
+    expect(names).toContain(`顧問-${tag}-1`);
+  });
+
+  it('沒有候選時不呼叫模型', async () => {
+    const user = await seedUser(db);
+    const project = await createProject(db, user.id, 'p');
+    control.forceEmpty = true;
+    const { ask, calls } = fakeAsk(() => ({ picks: [], uncovered: '' }));
+    expect(await recommendAdvisors(db, user.id, project.id, '問題', ask)).toEqual({ picks: [], uncovered: '' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('模型失敗回 503', async () => {
+    const { user, project } = await setup();
+    const ask: AskRecommender = async () => { throw new Error('boom'); };
+    await expect(recommendAdvisors(db, user.id, project.id, '問題', ask)).rejects.toMatchObject({ status: 503, message: RECOMMEND_FAILED });
+  });
+
+  it('uncovered 寫進 routing_gaps', async () => {
+    const { user, project } = await setup();
+    const summary = `測試缺口-${crypto.randomUUID()}`;
+    created.push(summary);
+    const { ask } = fakeAsk(() => ({ picks: [], uncovered: summary }));
+    const out = await recommendAdvisors(db, user.id, project.id, '問題', ask);
+    expect(out.uncovered).toBe(summary);
+    const { data } = await db.from('routing_gaps').select('*').eq('summary', summary);
+    expect(data).toHaveLength(1);
+    expect(Object.keys(data![0]).sort()).toEqual(['created_at', 'id', 'summary']);
+  });
+
+  it('uncovered 空白不寫', async () => {
+    const { user, project } = await setup();
+    const before = (await db.from('routing_gaps').select('id', { count: 'exact', head: true })).count;
+    const { ask } = fakeAsk(() => ({ picks: [], uncovered: '  ' }));
+    const out = await recommendAdvisors(db, user.id, project.id, '問題', ask);
+    expect(out.uncovered).toBe('');
+    const after = (await db.from('routing_gaps').select('id', { count: 'exact', head: true })).count;
+    expect(after).toBe(before);
+  });
+
+  it('uncovered 超過 300 字截斷', async () => {
+    const { user, project } = await setup();
+    const long = `${crypto.randomUUID()}${'缺'.repeat(350)}`.slice(0, 350);
+    created.push(long.slice(0, 300));
+    const { ask } = fakeAsk(() => ({ picks: [], uncovered: long }));
+    const out = await recommendAdvisors(db, user.id, project.id, '問題', ask);
+    expect(out.uncovered).toBe(long);
+    const { data } = await db.from('routing_gaps').select('summary').eq('summary', long.slice(0, 300));
+    expect(data).toHaveLength(1);
+  });
+});
+
+describe('POST /api/projects/:id/recommendations', () => {
+  it('problem 只有空白回 400', async () => {
+    const user = await seedUser(db);
+    const project = await createProject(db, user.id, 'p');
+    const auth = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
+    const { data } = await auth.auth.signInWithPassword({ email: user.email, password: user.password });
+    const res = await POST(
+      new Request(`https://p.test/api/projects/${project.id}/recommendations`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${data.session!.access_token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ problem: '   ' }),
+      }),
+      { params: Promise.resolve({ id: project.id }) },
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain('請描述想處理的問題');
   });
 });
