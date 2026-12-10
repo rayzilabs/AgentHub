@@ -170,6 +170,10 @@ describe.each(Object.entries(AGENTS))('%s', (slug, spec) => {
   });
 
   // 格式由 loadDemoAgents 讀檔時的 TemplateInputSchema 驗證
+  it('大類是企業營運', () => {
+    expect(agent.input.domain).toBe('business');
+  });
+
   it('兩句標示都在', () => {
     expect(agent.input.description).toContain(DEMO_NOTE);
     expect(agent.input.system_prompt).toContain(DISCLAIMER);
