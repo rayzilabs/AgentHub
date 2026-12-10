@@ -114,6 +114,12 @@ describe('平台代管 MCP 套件', () => {
     return { agents, hosted };
   }
 
+  it('預設目錄的示範顧問都帶金融大類（重新上架時不會把回填的大類清掉）', async () => {
+    const agents = await loadDemoAgents();
+    expect(agents.length).toBeGreaterThan(0);
+    for (const a of agents) expect(a.input.domain, a.slug).toBe('finance');
+  });
+
   it('依 agent.json 的代管 MCP 名稱讀 hosted-mcp/<名稱>/，略過暫存與套件安裝目錄', async () => {
     const { agents, hosted } = await fixture();
     const [agent] = await loadDemoAgents(agents, hosted);
