@@ -42,7 +42,7 @@ describe('營運腳本 hosted-mcp.ts', () => {
     const db = testDb();
     const creator = await seedUser(db);
     const t = await createTemplate(db, creator.id, {
-      name: '代管顧問', description: '', category: '', system_prompt: 'p',
+      name: '代管顧問', description: '', category: '', domain: '', system_prompt: 'p',
       mcp_servers: [{ name: 'fin', transport: 'remote', hosted: true, required_secrets: [] }],
     });
     const old = new Date(Date.now() - 25 * 3600_000).toISOString();
@@ -69,7 +69,7 @@ describe('營運腳本 hosted-mcp.ts', () => {
     const db = testDb();
     const creator = await seedUser(db);
     const t = await createTemplate(db, creator.id, {
-      name: '代管顧問', description: '', category: '', system_prompt: 'p',
+      name: '代管顧問', description: '', category: '', domain: '', system_prompt: 'p',
       mcp_servers: [{ name: 'fin', transport: 'remote', hosted: true, required_secrets: [] }],
     });
     const rows = [
@@ -104,7 +104,7 @@ describe('營運腳本 hosted-mcp.ts', () => {
   it('removeOrphanBundles：刪掉範本已不存在的套件，留下還在的範本的套件', async () => {
     const db = testDb();
     const creator = await seedUser(db);
-    const t = await createTemplate(db, creator.id, { name: 'x', description: '', category: '', system_prompt: 'p', mcp_servers: [] });
+    const t = await createTemplate(db, creator.id, { name: 'x', description: '', category: '', domain: '', system_prompt: 'p', mcp_servers: [] });
     const orphan = randomUUID();
     const bucket = db.storage.from('mcp-bundles');
     for (const p of [`${t.id}/fin/1.zip`, `${orphan}/fin/1.zip`, `${orphan}/fin/2.zip`]) {

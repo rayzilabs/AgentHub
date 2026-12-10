@@ -42,7 +42,7 @@ describe('轉送對話', () => {
     const { data: org, error } = await db.from('organizations').insert({ name: '實驗室', created_by: user.id }).select('id').single();
     if (error) throw error;
     await db.from('org_members').insert({ org_id: org.id, user_id: user.id, role: 'admin', email: user.email });
-    const tpl = await createTemplate(db, user.id, { name: '組織顧問', description: '', category: '', system_prompt: '你是顧問', mcp_servers: [] });
+    const tpl = await createTemplate(db, user.id, { name: '組織顧問', description: '', category: '', domain: '', system_prompt: '你是顧問', mcp_servers: [] });
     await publishTemplate(db, user.id, tpl.id);
     await db.from('agent_templates').update({ org_id: org.id }).eq('id', tpl.id);
     const p = await createProject(db, user.id, 'p');

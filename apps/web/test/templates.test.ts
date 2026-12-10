@@ -29,7 +29,7 @@ describe('templates service', () => {
     const creator = await seedUser(db);
     const other = await seedUser(db);
     const t = await createTemplate(db, creator.id, {
-      name: '法務顧問', description: '契約審查', category: '法律', system_prompt: '你是律師', mcp_servers: [],
+      name: '法務顧問', description: '契約審查', category: '法律', domain: '', system_prompt: '你是律師', mcp_servers: [],
     });
     expect(t.status).toBe('draft');
     expect((await listMyTemplates(db, creator.id)).map((x) => x.id)).toContain(t.id);
@@ -48,7 +48,7 @@ describe('templates service', () => {
     const other = await seedUser(db);
     const secrets = [{ key: 'API_KEY', description: '服務金鑰' }];
     const t = await createTemplate(db, creator.id, {
-      name: '私密顧問', description: '', category: '', system_prompt: '機密工作方法',
+      name: '私密顧問', description: '', category: '', domain: '', system_prompt: '機密工作方法',
       mcp_servers: [
         { name: 'web', transport: 'http', url: 'https://example.com/mcp', headers: { Authorization: 'Bearer x' }, required_secrets: secrets },
         { name: 'local', transport: 'stdio', command: 'npx', args: ['secret-server'], required_secrets: [] },
@@ -79,7 +79,7 @@ describe('templates service', () => {
   it('別人不能修改或上架', async () => {
     const creator = await seedUser(db);
     const other = await seedUser(db);
-    const t = await createTemplate(db, creator.id, { name: 'x', description: '', category: '', system_prompt: 'p', mcp_servers: [] });
+    const t = await createTemplate(db, creator.id, { name: 'x', description: '', category: '', domain: '', system_prompt: 'p', mcp_servers: [] });
     await expectStatus(updateTemplate(db, other.id, t.id, { name: 'hack' }), 404);
     await expectStatus(publishTemplate(db, other.id, t.id), 404);
     await expectStatus(createSkillsUploadUrl(db, other.id, t.id), 404);
@@ -87,13 +87,13 @@ describe('templates service', () => {
 
   it('system prompt 空白不能上架', async () => {
     const creator = await seedUser(db);
-    const t = await createTemplate(db, creator.id, { name: 'x', description: '', category: '', system_prompt: '  ', mcp_servers: [] });
+    const t = await createTemplate(db, creator.id, { name: 'x', description: '', category: '', domain: '', system_prompt: '  ', mcp_servers: [] });
     await expectStatus(publishTemplate(db, creator.id, t.id), 400, '請先填寫 system prompt');
   });
 
   it('上傳 skill zip 後處理：解析 skill、檔名換成內容雜湊、刪掉暫存檔', async () => {
     const creator = await seedUser(db);
-    const t = await createTemplate(db, creator.id, { name: 'x', description: '', category: '', system_prompt: 'p', mcp_servers: [] });
+    const t = await createTemplate(db, creator.id, { name: 'x', description: '', category: '', domain: '', system_prompt: 'p', mcp_servers: [] });
     const { signedUrl, path } = await createSkillsUploadUrl(db, creator.id, t.id);
     expect(path).toBe(`${t.id}/upload.zip`);
     await uploadViaSignedUrl(signedUrl, goodZip());
@@ -108,7 +108,7 @@ describe('templates service', () => {
 
   it('skill zip 有問題時 400 並列出全部問題，資料不變', async () => {
     const creator = await seedUser(db);
-    const t = await createTemplate(db, creator.id, { name: 'x', description: '', category: '', system_prompt: 'p', mcp_servers: [] });
+    const t = await createTemplate(db, creator.id, { name: 'x', description: '', category: '', domain: '', system_prompt: 'p', mcp_servers: [] });
     const { signedUrl } = await createSkillsUploadUrl(db, creator.id, t.id);
     await uploadViaSignedUrl(signedUrl, zipSync({ 'a/SKILL.md': strToU8('沒有設定區') }));
     await expectStatus(
@@ -121,7 +121,7 @@ describe('templates service', () => {
 
   it('requirements.txt 寫了不接受的內容：400 並指出檔案與行號，資料不變', async () => {
     const creator = await seedUser(db);
-    const t = await createTemplate(db, creator.id, { name: 'x', description: '', category: '', system_prompt: 'p', mcp_servers: [] });
+    const t = await createTemplate(db, creator.id, { name: 'x', description: '', category: '', domain: '', system_prompt: 'p', mcp_servers: [] });
     const { signedUrl } = await createSkillsUploadUrl(db, creator.id, t.id);
     await uploadViaSignedUrl(signedUrl, zipSync({
       'review/SKILL.md': strToU8('---\nname: review\ndescription: 審合約\n---\n'),
@@ -133,8 +133,19 @@ describe('templates service', () => {
 
   it('還沒上傳就要求處理：400', async () => {
     const creator = await seedUser(db);
-    const t = await createTemplate(db, creator.id, { name: 'x', description: '', category: '', system_prompt: 'p', mcp_servers: [] });
+    const t = await createTemplate(db, creator.id, { name: 'x', description: '', category: '', domain: '', system_prompt: 'p', mcp_servers: [] });
     await expectStatus(updateTemplate(db, creator.id, t.id, { process_upload: true }), 400, '還沒有上傳 skill 檔案');
+  });
+
+  it('大類存進資料庫、出現在市集；PATCH 不帶大類時保留原值', async () => {
+    const creator = await seedUser(db);
+    const t = await createTemplate(db, creator.id, { name: 'x', description: '', category: 'ETF', domain: 'finance', system_prompt: 'p', mcp_servers: [] });
+    await publishTemplate(db, creator.id, t.id);
+    expect((await listPublishedTemplates(db)).find((x) => x.id === t.id)?.domain).toBe('finance');
+    await updateTemplate(db, creator.id, t.id, { name: 'y' });
+    expect((await getTemplate(db, t.id, creator.id)).domain).toBe('finance');
+    await updateTemplate(db, creator.id, t.id, { domain: 'business' });
+    expect((await getTemplate(db, t.id, creator.id)).domain).toBe('business');
   });
 });
 
@@ -151,7 +162,7 @@ async function seedOrg() {
 }
 
 const orgInput = (orgId: string) => ({
-  name: '組織顧問', description: '實驗室內部', category: '金融', system_prompt: '內部方法', mcp_servers: [], org_id: orgId,
+  name: '組織顧問', description: '實驗室內部', category: '金融', domain: '' as const, system_prompt: '內部方法', mcp_servers: [], org_id: orgId,
 });
 
 describe('組織範本', () => {
@@ -244,7 +255,7 @@ describe('組織範本', () => {
     expect((await unpublishTemplate(db, member.id, t.id)).status).toBe('draft');
     expect((await listOrgTemplates(db, member2.id, orgId)).map((x) => x.id)).not.toContain(t.id);
 
-    const pub = await createTemplate(db, member.id, { name: 'x', description: '', category: '', system_prompt: 'p', mcp_servers: [] });
+    const pub = await createTemplate(db, member.id, { name: 'x', description: '', category: '', domain: '', system_prompt: 'p', mcp_servers: [] });
     await publishTemplate(db, member.id, pub.id);
     await expectStatus(unpublishTemplate(db, member.id, pub.id), 400, '公開市集的顧問目前不能下架');
   });

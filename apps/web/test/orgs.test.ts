@@ -29,7 +29,7 @@ async function join(orgId: string, who: U, adminId: string) {
 
 async function publishedOrgTemplate(orgId: string, creatorId: string) {
   const t = await createTemplate(db, creatorId, {
-    name: '組織顧問', description: '內部', category: '金融', system_prompt: '內部方法', mcp_servers: [], org_id: orgId,
+    name: '組織顧問', description: '內部', category: '金融', domain: '', system_prompt: '內部方法', mcp_servers: [], org_id: orgId,
   });
   return publishTemplate(db, creatorId, t.id);
 }

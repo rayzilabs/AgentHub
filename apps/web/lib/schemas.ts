@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DOMAINS } from '@/lib/domains';
 
 export const McpServerSchema = z
   .object({
@@ -49,6 +50,7 @@ const TemplateFields = {
   name: z.string().trim().min(1, '請填寫名稱').max(60, '名稱最多 60 個字'),
   description: z.string().trim().max(500, '介紹最多 500 個字'),
   category: z.string().trim().max(30, '分類最多 30 個字'),
+  domain: z.enum(['', ...DOMAINS.map((d) => d.id)], '大類只能選金融或企業營運'),
   system_prompt: z.string(),
   mcp_servers: McpServerList,
 };
@@ -57,6 +59,7 @@ export const TemplateInputSchema = z.object({
   name: TemplateFields.name,
   description: TemplateFields.description.default(''),
   category: TemplateFields.category.default(''),
+  domain: TemplateFields.domain.default(''),
   system_prompt: TemplateFields.system_prompt.default(''),
   mcp_servers: TemplateFields.mcp_servers.default([]),
   /** 只在建立時決定；TemplatePatchSchema 刻意沒有這個欄位，公開與組織之間不能互換 */
@@ -68,6 +71,7 @@ export const TemplatePatchSchema = z.object({
   name: TemplateFields.name.optional(),
   description: TemplateFields.description.optional(),
   category: TemplateFields.category.optional(),
+  domain: TemplateFields.domain.optional(),
   system_prompt: TemplateFields.system_prompt.optional(),
   mcp_servers: TemplateFields.mcp_servers.optional(),
   process_upload: z.boolean().optional(),

@@ -62,7 +62,7 @@ describe('代管 MCP API', () => {
     const other = await seedUser(db);
     [creatorToken, otherToken] = await Promise.all([tokenFor(creator), tokenFor(other)]);
     const t = await createTemplate(db, creator.id, {
-      name: '代管顧問', description: '', category: '', system_prompt: 'p',
+      name: '代管顧問', description: '', category: '', domain: '', system_prompt: 'p',
       mcp_servers: [{ name: 'fin', transport: 'remote', hosted: true, required_secrets: [] }],
     });
     templateId = t.id;

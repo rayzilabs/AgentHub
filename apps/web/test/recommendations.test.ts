@@ -23,7 +23,7 @@ const db = testDb();
 
 async function template(creatorId: string, fields: Record<string, unknown> = {}, publish = true) {
   const t = await createTemplate(db, creatorId, {
-    name: '財務顧問', description: '財報分析', category: '財務', system_prompt: '你是會計師', mcp_servers: [], ...fields,
+    name: '財務顧問', description: '財報分析', category: '財務', domain: '', system_prompt: '你是會計師', mcp_servers: [], ...fields,
   });
   if (publish) await publishTemplate(db, creatorId, t.id);
   return t.id;

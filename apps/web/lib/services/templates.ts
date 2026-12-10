@@ -15,6 +15,8 @@ export type TemplateRow = {
   name: string;
   description: string;
   category: string;
+  /** 大類代號（lib/domains.ts），空字串＝未選 */
+  domain: string;
   system_prompt: string;
   skills_zip_path: string | null;
   skills: SkillMeta[];
@@ -37,8 +39,8 @@ export type PublicTemplate = Omit<TemplateRow, 'system_prompt' | 'skills_zip_pat
   org_name: string | null;
 };
 
-const COLUMNS = 'id, creator_id, org_id, name, description, category, system_prompt, skills_zip_path, skills, mcp_servers, status, created_at, updated_at';
-const PUBLIC_COLUMNS = 'id, creator_id, org_id, name, description, category, skills, mcp_servers, status, created_at, updated_at';
+const COLUMNS = 'id, creator_id, org_id, name, description, category, domain, system_prompt, skills_zip_path, skills, mcp_servers, status, created_at, updated_at';
+const PUBLIC_COLUMNS = 'id, creator_id, org_id, name, description, category, domain, skills, mcp_servers, status, created_at, updated_at';
 const NAMES = 'creator:profiles(display_name), org:organizations(name)';
 const WITH_NAMES = `${COLUMNS}, ${NAMES}`;
 const PUBLIC_WITH_NAMES = `${PUBLIC_COLUMNS}, ${NAMES}`;
@@ -55,9 +57,9 @@ function withNames(row: Record<string, unknown>): PublishedTemplate {
 }
 
 function toPublic(row: Omit<PublishedTemplate, 'system_prompt' | 'skills_zip_path'>): PublicTemplate {
-  const { id, creator_id, org_id, name, description, category, skills, mcp_servers, status, created_at, updated_at, creator_name, org_name } = row;
+  const { id, creator_id, org_id, name, description, category, domain, skills, mcp_servers, status, created_at, updated_at, creator_name, org_name } = row;
   return {
-    id, creator_id, org_id, name, description, category, skills, status, created_at, updated_at, creator_name, org_name,
+    id, creator_id, org_id, name, description, category, domain, skills, status, created_at, updated_at, creator_name, org_name,
     mcp_servers: mcp_servers.map((s) => ({ name: s.name, transport: s.transport, required_secrets: s.required_secrets ?? [] })),
   };
 }

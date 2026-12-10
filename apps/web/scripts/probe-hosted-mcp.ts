@@ -112,7 +112,7 @@ async function startJwks(m: Machine): Promise<void> {
 async function probe(runtime: string, creatorId: string, decoy: Machine | null): Promise<void> {
   console.log(`\n== ${runtime}`);
   const t = await createTemplate(db, creatorId, {
-    name: `代管驗收 ${runtime}`, description: '', category: '', system_prompt: 'p',
+    name: `代管驗收 ${runtime}`, description: '', category: '', domain: '', system_prompt: 'p',
     mcp_servers: [{ name: 'fin', transport: 'remote', hosted: true, required_secrets: [] }],
   });
   const dir = fileURLToPath(new URL(`../../../docs/creator/examples/hosted-${runtime}/`, import.meta.url));

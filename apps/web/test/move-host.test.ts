@@ -265,7 +265,7 @@ describe('moveHostedVersion', () => {
   async function versionOn(host: HostName, status: string) {
     const creator = await seedUser(db);
     const t = await createTemplate(db, creator.id, {
-      name: '代管顧問', description: '', category: '', system_prompt: 'p',
+      name: '代管顧問', description: '', category: '', domain: '', system_prompt: 'p',
       mcp_servers: [{ name: 'fin', transport: 'remote', hosted: true, required_secrets: [] }],
     });
     const { data, error } = await db.from('hosted_mcp_versions')

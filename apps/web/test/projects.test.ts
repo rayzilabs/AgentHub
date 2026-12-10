@@ -26,7 +26,7 @@ async function expectStatus(p: Promise<unknown>, status: number, message?: strin
 
 async function publishedTemplate(creatorId: string, fields: Record<string, unknown> = {}) {
   const t = await createTemplate(db, creatorId, {
-    name: '財務顧問', description: '財報分析', category: '財務', system_prompt: '你是會計師', mcp_servers: [], ...fields,
+    name: '財務顧問', description: '財報分析', category: '財務', domain: '', system_prompt: '你是會計師', mcp_servers: [], ...fields,
   });
   await publishTemplate(db, creatorId, t.id);
   return t.id;
@@ -96,7 +96,7 @@ describe('projects service', () => {
     const withMcp = await publishedTemplate(creator.id, {
       mcp_servers: [{ name: 'law', transport: 'http', url: 'https://law.example', required_secrets: [{ key: 'LAW_KEY' }] }],
     });
-    const draft = await createTemplate(db, creator.id, { name: 'd', description: '', category: '', system_prompt: 'p', mcp_servers: [] });
+    const draft = await createTemplate(db, creator.id, { name: 'd', description: '', category: '', domain: '', system_prompt: 'p', mcp_servers: [] });
     const p = await createProject(db, owner.id, 'p');
 
     await expectStatus(hireAgent(db, owner.id, p.id, withMcp, {}), 400, '請填寫金鑰：law.LAW_KEY');

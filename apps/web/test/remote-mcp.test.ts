@@ -226,7 +226,7 @@ describe('遠端 MCP 閘道', () => {
     if (error) throw error;
     await db.from('org_members').insert({ org_id: org.id, user_id: creator.id, role: 'admin', email: creator.email });
     const t = await createTemplate(db, creator.id, {
-      name: '組織顧問', description: '', category: '', system_prompt: '你是顧問',
+      name: '組織顧問', description: '', category: '', domain: '', system_prompt: '你是顧問',
       mcp_servers: [{ name: 'fin', transport: 'remote', url: mcpUrl, required_secrets: [] }],
     });
     await publishTemplate(db, creator.id, t.id);
@@ -246,7 +246,7 @@ describe('遠端 MCP 閘道', () => {
     const owner = await seedUser(db);
     // createTemplate 不經過 schema，可以用本機 http 網址
     const t = await createTemplate(db, creator.id, {
-      name: '金融顧問', description: '', category: '', system_prompt: '你是金融顧問',
+      name: '金融顧問', description: '', category: '', domain: '', system_prompt: '你是金融顧問',
       mcp_servers: [{ name: 'fin', transport: 'remote', url, required_secrets: [] }],
     });
     await publishTemplate(db, creator.id, t.id);
@@ -344,7 +344,7 @@ describe('遠端 MCP 閘道', () => {
     const creator = await seedUser(db);
     const owner = await seedUser(db);
     const t = await createTemplate(db, creator.id, {
-      name: '代管顧問', description: '', category: '', system_prompt: 'p',
+      name: '代管顧問', description: '', category: '', domain: '', system_prompt: 'p',
       mcp_servers: [{ name: 'fin', transport: 'remote', hosted: true, required_secrets: [] }],
     });
     const spriteUrl = mcpUrl.slice(0, -'/mcp'.length);

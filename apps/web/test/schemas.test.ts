@@ -39,8 +39,18 @@ describe('McpServerSchema', () => {
 describe('TemplateInputSchema', () => {
   it('補上預設值並修剪空白', () => {
     expect(TemplateInputSchema.parse({ name: '  法務顧問 ' })).toEqual({
-      name: '法務顧問', description: '', category: '', system_prompt: '', mcp_servers: [],
+      name: '法務顧問', description: '', category: '', domain: '', system_prompt: '', mcp_servers: [],
     });
+  });
+
+  it('大類只接受代號或空字串，預設空字串', () => {
+    const base = { name: 'x' };
+    expect(TemplateInputSchema.parse(base).domain).toBe('');
+    expect(TemplateInputSchema.parse({ ...base, domain: 'finance' }).domain).toBe('finance');
+    const bad = TemplateInputSchema.safeParse({ ...base, domain: '金融' });
+    expect(bad.success).toBe(false);
+    expect(bad.error!.issues[0].message).toBe('大類只能選金融或企業營運');
+    expect(TemplatePatchSchema.parse({}).domain).toBeUndefined();
   });
 
   it('MCP 名稱不可重複', () => {
