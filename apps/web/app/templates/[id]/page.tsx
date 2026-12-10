@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { HireForm } from '@/components/hire-form';
 import { currentUser } from '@/lib/auth';
+import { domainLabel } from '@/lib/domains';
 import { orNotFound } from '@/lib/page-guards';
 import { listProjects } from '@/lib/services/projects';
 import { getTemplate } from '@/lib/services/templates';
@@ -20,7 +21,7 @@ export default async function TemplatePage({ params }: { params: Promise<{ id: s
     <div className="grid gap-8 py-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-12 lg:py-14">
       <header className="min-w-0">
         {template.org_name && <p className="mb-2"><span className="chip">「{template.org_name}」組織專用</span></p>}
-        <p className="text-sm"><span className="font-medium text-link">{template.category || '未分類'}</span><span className="text-muted">，由 {template.creator_name || '匿名創作者'} 製作</span></p>
+        <p className="text-sm"><span className="font-medium text-link">{domainLabel(template.domain) && `${domainLabel(template.domain)} · `}{template.category || '未分類'}</span><span className="text-muted">，由 {template.creator_name || '匿名創作者'} 製作</span></p>
         <h1 className="mt-2 font-display text-2xl font-bold sm:text-4xl">{template.name}</h1>
         <p className="mt-5 max-w-2xl whitespace-pre-line text-muted sm:text-xl">{template.description || '（創作者還沒寫介紹）'}</p>
       </header>

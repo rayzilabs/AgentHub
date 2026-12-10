@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { TemplateCard } from '@/components/template-card';
 import { currentUser } from '@/lib/auth';
+import { domainTabs, filterByDomain, parseDomainParam } from '@/lib/domains';
 import { listMyOrgs } from '@/lib/services/orgs';
 import { listOrgTemplates, listPublishedTemplates } from '@/lib/services/templates';
 import { adminDb } from '@/lib/supabase/admin';
@@ -13,9 +14,11 @@ const STEPS = [
   ['派工與討論', '兩位以上顧問時，主管會分工；需要權衡時召開討論，最後總結。'],
 ];
 
-export default async function Marketplace() {
+export default async function Marketplace({ searchParams }: { searchParams: Promise<{ domain?: string | string[] }> }) {
   const db = adminDb();
-  const [user, templates] = await Promise.all([currentUser(), listPublishedTemplates(db)]);
+  const [user, templates, params] = await Promise.all([currentUser(), listPublishedTemplates(db), searchParams]);
+  const filter = parseDomainParam(params.domain);
+  const shown = filterByDomain(templates, filter);
   const orgGroups = user
     ? (await Promise.all((await listMyOrgs(db, user.id)).map(async (org) => ({
         org,
@@ -60,18 +63,28 @@ export default async function Marketplace() {
       )}
 
       <section aria-labelledby="roster">
-        <div className="mb-4 flex items-baseline justify-between gap-4">
+        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-4">
           <h2 id="roster" className="font-display text-2xl font-bold">顧問名冊</h2>
-          <span className="text-sm text-muted">共 {templates.length} 位</span>
+          <nav aria-label="依大類篩選" className="flex flex-wrap gap-2">
+            {domainTabs(templates).map((tab) => (
+              <Link key={tab.label} href={tab.filter ? `/?domain=${tab.filter}` : '/'} scroll={false}
+                aria-current={tab.filter === filter ? 'page' : undefined}
+                className={`chip ${tab.filter === filter ? 'chip-sage' : ''}`}>
+                {tab.label} {tab.count}
+              </Link>
+            ))}
+          </nav>
         </div>
         {templates.length === 0 ? (
           <div className="panel p-6">
             <p className="text-muted">還沒有人上架顧問。你可以把自己的專業做成第一位。</p>
             <Link href="/creator" className="btn btn-primary mt-4">去上架第一位</Link>
           </div>
+        ) : shown.length === 0 ? (
+          <p className="text-muted">這一類還沒有顧問。</p>
         ) : (
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {templates.map((t) => <li key={t.id} className="min-w-0"><TemplateCard t={t} /></li>)}
+            {shown.map((t) => <li key={t.id} className="min-w-0"><TemplateCard t={t} /></li>)}
           </ul>
         )}
       </section>
