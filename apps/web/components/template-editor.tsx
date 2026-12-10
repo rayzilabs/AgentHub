@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { FileButton } from '@/components/file-button';
 import { HostedMcpPanel } from '@/components/hosted-mcp-panel';
 import { api, uploadToSignedUrl } from '@/lib/client-api';
+import { DOMAINS } from '@/lib/domains';
 import { emptyDraft, fromDraft, isSavedHosted, toDraft, type McpDraft } from '@/lib/mcp-draft';
 import type { TemplateRow } from '@/lib/services/templates';
 
@@ -44,7 +45,7 @@ export function TemplateEditor({ initial, orgName }: { initial: TemplateRow; org
       api<TemplateRow>(`/api/templates/${t.id}`, {
         method: 'PATCH',
         json: {
-          name: t.name, description: t.description, category: t.category, system_prompt: t.system_prompt,
+          name: t.name, description: t.description, category: t.category, domain: t.domain, system_prompt: t.system_prompt,
           mcp_servers: mcp.map(fromDraft),
         },
       }),
@@ -99,9 +100,17 @@ export function TemplateEditor({ initial, orgName }: { initial: TemplateRow; org
           <input disabled={busy} className="field" value={t.name} onChange={(e) => setT({ ...t, name: e.target.value })} />
         </label>
         <label className="block">
-          <span className="label">分類</span>
+          <span className="label">大類</span>
+          <select disabled={busy} className="field" value={t.domain} onChange={(e) => setT({ ...t, domain: e.target.value })}>
+            <option value="">未選</option>
+            {DOMAINS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+          </select>
+          <span className="hint block">決定顧問出現在市集首頁的哪一類。沒選的會歸在「其他」。</span>
+        </label>
+        <label className="block">
+          <span className="label">細分類</span>
           <input disabled={busy} className="field" value={t.category} onChange={(e) => setT({ ...t, category: e.target.value })} />
-          <span className="hint block">例如：法律、財務、行銷。會顯示在市集卡片上。</span>
+          <span className="hint block">例如：ETF 資金流、人力資源。會顯示在市集卡片上。</span>
         </label>
         <label className="block">
           <span className="label">介紹</span>
