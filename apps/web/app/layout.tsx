@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { LXGW_WenKai_TC, Noto_Sans_TC } from 'next/font/google';
 import { Nav } from '@/components/nav';
 import { Providers } from '@/components/providers';
+import { THEME_COLORS, themeBootScript } from '@/lib/theme-color';
 import 'katex/dist/katex.min.css';
 import './globals.css';
 
@@ -11,21 +12,21 @@ const noto = Noto_Sans_TC({ weight: ['400', '500', '700'], variable: '--font-not
 export const metadata: Metadata = {
   title: 'AgentHub',
   description: '雇用專業人士做好的 agent，讓他們在你的專案裡一起工作',
+  // 加到 iPhone 主畫面後以全螢幕開啟；狀態列用 default（black-translucent 在淺色模式會變白字看不見）
+  appleWebApp: { capable: true, title: 'AgentHub', statusBarStyle: 'default' },
 };
 
 export const viewport: Viewport = {
-  themeColor: '#f5f5f7',
+  themeColor: THEME_COLORS.light,
+  viewportFit: 'cover',
 };
-
-const themeScript = `try{if(localStorage.getItem('theme')==='dark')document.documentElement.dataset.theme='dark'}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     // data-theme 由下面的 script 在 hydration 前設定，伺服器端不知道，所以忽略這個差異
     <html lang="zh-Hant-TW" className={`${wenkai.variable} ${noto.variable}`} suppressHydrationWarning>
       <head>
-        {/* 在畫面出來前套用上次選的模式，避免重新整理時先閃一下淺色 */}
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
       </head>
       <body className="min-h-screen">
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-surface focus:shadow-float focus:px-3 focus:py-2 focus:text-link">跳到主要內容</a>

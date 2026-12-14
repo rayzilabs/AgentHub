@@ -1,11 +1,14 @@
 'use client';
 
+import { setThemeColor } from '@/lib/theme-color';
+
 /** 深淺色切換。目前的模式記在 <html data-theme>，layout 的 inline script 在畫面出來前就套用，圖示用 CSS 切換所以不需要 state。 */
 export function ThemeToggle() {
   function toggle() {
     const root = document.documentElement;
     const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
     root.dataset.theme = next;
+    setThemeColor(next);
     try {
       localStorage.setItem('theme', next);
     } catch {}
