@@ -1,3 +1,4 @@
+import { BackLink } from '@/components/back-link';
 import { Workspace } from '@/components/workspace/workspace';
 import { orNotFound, requirePageUser } from '@/lib/page-guards';
 import { getProjectDetail } from '@/lib/services/projects';
@@ -8,5 +9,11 @@ export const dynamic = 'force-dynamic';
 export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const user = await requirePageUser(`/projects/${id}`);
-  return <Workspace initial={await orNotFound(getProjectDetail(adminDb(), user.id, id))} />;
+  const initial = await orNotFound(getProjectDetail(adminDb(), user.id, id));
+  return (
+    <>
+      <BackLink href="/projects" label="我的專案" />
+      <Workspace initial={initial} />
+    </>
+  );
 }

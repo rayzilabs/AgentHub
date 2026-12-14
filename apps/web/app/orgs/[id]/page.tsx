@@ -1,3 +1,4 @@
+import { BackLink } from '@/components/back-link';
 import { InviteForm } from '@/components/orgs/invite-form';
 import { MemberList } from '@/components/orgs/member-list';
 import { OrgSettings } from '@/components/orgs/org-settings';
@@ -18,9 +19,10 @@ export default async function OrgPage({ params }: { params: Promise<{ id: string
   const { org, role, members, invitations } = detail;
   const isAdmin = role === 'admin';
   return (
-    <div className="mx-auto max-w-3xl space-y-10 py-10 sm:py-14">
+    <div className="mx-auto max-w-3xl space-y-10 pb-10 sm:pb-14">
       <header>
-        <h1 className="font-display text-2xl font-bold [overflow-wrap:anywhere] sm:text-4xl">{org.name}</h1>
+        <BackLink href="/orgs" label="組織" />
+        <h1 className="mt-4 font-display text-2xl sm:mt-6 font-bold [overflow-wrap:anywhere] sm:text-4xl">{org.name}</h1>
         <p className="mt-2 text-muted">你是{isAdmin ? '管理員' : '成員'}。{org.require_template_approval && '成員放上的顧問要管理員核准才會上架。'}</p>
       </header>
 

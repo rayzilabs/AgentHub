@@ -1,3 +1,4 @@
+import { BackLink } from '@/components/back-link';
 import { TemplateEditor } from '@/components/template-editor';
 import { orNotFound, requirePageUser } from '@/lib/page-guards';
 import { listMyOrgs } from '@/lib/services/orgs';
@@ -14,7 +15,10 @@ export default async function EditTemplatePage({ params }: { params: Promise<{ i
     ? (await listMyOrgs(adminDb(), user.id)).find((o) => o.id === template.org_id)?.name ?? null
     : null;
   return (
-    <div className="mx-auto max-w-3xl py-10">
+    <div className="mx-auto max-w-3xl pb-10">
+      <div className="mb-4">
+        <BackLink href="/creator" label="我上架的 agent" />
+      </div>
       <TemplateEditor initial={template} orgName={orgName} />
     </div>
   );
