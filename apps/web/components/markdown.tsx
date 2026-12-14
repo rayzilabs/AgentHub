@@ -5,12 +5,21 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { escapeNonMathDollars } from '@/lib/markdown-math';
 
+/** 站外網址另開：加到主畫面全螢幕時，原地開外部網站會離開 App、回不到對話 */
+export function isExternalHref(href: string | undefined): boolean {
+  return /^https?:\/\//i.test(href ?? '');
+}
+
+// 一定要把 node 從 props 拿掉，否則 React 會對元素警告未知屬性。
 const components: Components = {
-  // 表格只在自己的框裡橫向捲動，不撐寬版面。
-  // 一定要把 node 從 props 拿掉，否則 React 會對 <table> 警告未知屬性。
+  // 表格只在自己的框裡橫向捲動，不撐寬版面；table-scroll 在還能往右捲時把右緣淡出當提示
   table: ({ node, ...props }) => {
     void node;
-    return <div className="my-3 overflow-x-auto"><table className="my-0" {...props} /></div>;
+    return <div className="table-scroll my-3 overflow-x-auto"><table className="my-0" {...props} /></div>;
+  },
+  a: ({ node, ...props }) => {
+    void node;
+    return isExternalHref(props.href) ? <a target="_blank" rel="noopener noreferrer" {...props} /> : <a {...props} />;
   },
 };
 

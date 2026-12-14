@@ -172,6 +172,17 @@ select.field {
   --tw-prose-td-borders: var(--color-line);
 }
 
+/* 寬表格：還能往右捲時右緣淡出當提示，捲到底或不需要捲時不淡出（用遮罩，不用管底色是什麼） */
+@property --table-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes table-fade-out { from { --table-fade: 2rem; } to { --table-fade: 0px; } }
+@supports (animation-timeline: scroll()) {
+  .table-scroll {
+    animation: table-fade-out linear both;
+    animation-timeline: scroll(self inline);
+    mask-image: linear-gradient(to right, #000 calc(100% - var(--table-fade)), transparent);
+  }
+}
+
 /* 捲動邊緣：導覽列只有在內容捲到底下時才出現分隔線 */
 @keyframes edge-in { to { border-bottom-color: var(--color-line); } }
 .scroll-edge { border-bottom: 1px solid transparent; }
