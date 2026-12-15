@@ -32,7 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-surface focus:shadow-float focus:px-3 focus:py-2 focus:text-link">跳到主要內容</a>
         <Providers>
           <Nav />
-          <main id="main" className="scroll-mt-[var(--nav-h,57px)] mx-auto w-full min-w-0 max-w-6xl px-4 pb-16 sm:px-6">{children}</main>
+          <main id="main" className="scroll-mt-[var(--nav-h,57px)] mx-auto w-full min-w-0 max-w-6xl pb-[max(4rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))]">{children}</main>
         </Providers>
       </body>
     </html>

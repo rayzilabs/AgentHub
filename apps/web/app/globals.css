@@ -183,6 +183,10 @@ select.field {
   }
 }
 
+/* 可以橫滑但不顯示捲軸（手機導覽列） */
+.scrollbar-none { scrollbar-width: none; }
+.scrollbar-none::-webkit-scrollbar { display: none; }
+
 /* 捲動邊緣：導覽列只有在內容捲到底下時才出現分隔線 */
 @keyframes edge-in { to { border-bottom-color: var(--color-line); } }
 .scroll-edge { border-bottom: 1px solid transparent; }

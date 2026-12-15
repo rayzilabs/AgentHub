@@ -21,7 +21,8 @@ export async function Nav() {
     ...(user ? [{ href: '/projects', label: '我的專案' }, { href: '/cloud', label: '我的雲端' }, { href: '/orgs', label: pending > 0 ? `組織 (${pending})` : '組織' }, { href: '/creator', label: '我上架的 agent' }] : []),
   ];
   return (
-    <header id="site-nav" className="material scroll-edge sticky top-0 z-30">
+    // 安全區域加在 header（底色延伸到瀏海旁），nav 的 px-4 不動，連結列的 -mx-4 滿版才對得上
+    <header id="site-nav" className="material scroll-edge sticky top-0 z-30 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]">
       <nav className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 sm:px-6">
         <Link href="/" className="font-display text-xl font-bold text-ink">AgentHub</Link>
 
@@ -41,7 +42,7 @@ export async function Nav() {
         </div>
 
         {/* 頁面連結：手機獨占第二行、可橫向捲；桌面接在品牌後面 */}
-        <div className="-mx-4 flex w-[calc(100%+2rem)] gap-x-1 overflow-x-auto whitespace-nowrap px-3 pb-1 sm:mx-0 sm:w-auto sm:overflow-visible sm:p-0">
+        <div className="-mx-4 flex w-[calc(100%+2rem)] gap-x-1 overflow-x-auto whitespace-nowrap scrollbar-none px-3 pb-1 sm:mx-0 sm:w-auto sm:overflow-visible sm:p-0">
           <NavLinks links={links} />
         </div>
       </nav>
