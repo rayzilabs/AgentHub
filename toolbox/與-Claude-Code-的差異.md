@@ -28,6 +28,7 @@
 
 - 刪除開頭「If you are about to make a new document and this session offers Claude's own docs…」整段；description 刪掉「However, if they ask for a document… Claude's own dedicated document or page skill or connector, use that instead…」。
 - 新增「把已有的回覆轉成檔案」段（我決定）：照原文、不增刪或改寫數字、已交付的圖要放進去、不留【】等模板符號、做完用 `deliver_file`。這段放在工具箱裡，既有專案不用重新加顧問就會拿到。
+- 「交付」段新增「一律不用【】」（2026-12-17 正式站驗收發現）：只寫在「轉成檔案」段時，Gemini 仍會在新做的文件或轉檔時加上「【重要聲明】」「【付款方式與說明】」這類標籤，所以改成所有 Word 檔都適用，並附 `grep` 檢查指令。
 - 字型：docx-js 設 `font: { ascii: "Arial", eastAsia: "Microsoft JhengHei" }`。
 - 「artifact of that view」改成「quirk of that view」（單純的英文用字，避免誤觸「artifact」字樣檢查）。
 - `scripts/comment.py`：註解作者預設值由 `Claude` 改為 `AgentHub`，縮寫由 `C` 改為 `A`。
