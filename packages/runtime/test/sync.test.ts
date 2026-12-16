@@ -105,29 +105,78 @@ describe('syncToolbox', () => {
     expect(await readFile(path.join(dir, 'scripts', 'run.py'), 'utf8')).toBe('print(1)');
   });
 
-  it('zip_path 相同時不重新下載；同一次同步裡重複的名稱只下載一次', async () => {
-    const { agentsRoot } = await tmpRoots();
-    const box = await seedToolboxSkill(db);
+  /**
+   * 計算 Storage 下載次數的連線。gate 有值時，下載結果先扣住，等到 gate 個下載都完成（或 1 秒後）才一起放行：
+   * 沒有依序進行時兩邊會同時開始寫入，用來重現交錯
+   */
+  const countingDb = (gate?: number) => {
     const counted = testDb();
-    let downloads = 0;
+    const stats = { downloads: 0 };
+    let finished = 0;
+    let release!: () => void;
+    const gateOpen = new Promise<void>((r) => {
+      release = r;
+      setTimeout(r, 1_000);
+    });
     const from = counted.storage.from.bind(counted.storage);
     vi.spyOn(counted.storage, 'from').mockImplementation((id: string) => {
       const api = from(id);
       const download = api.download.bind(api);
-      api.download = ((...a: Parameters<typeof download>) => {
-        downloads++;
-        return download(...a);
+      api.download = (async (...a: Parameters<typeof download>) => {
+        stats.downloads++;
+        const result = await download(...a);
+        if (gate && ++finished >= gate) release();
+        if (gate) await gateOpen;
+        return result;
       }) as typeof api.download;
       return api;
     });
+    return { counted, stats };
+  };
+
+  it('zip_path 相同時不重新下載；同一次同步裡重複的名稱只下載一次', async () => {
+    const { agentsRoot } = await tmpRoots();
+    const box = await seedToolboxSkill(db);
+    const { counted, stats } = countingDb();
     await syncToolbox(counted, agentsRoot, [box, box]);
-    expect(downloads).toBe(1);
+    expect(stats.downloads).toBe(1);
 
     const file = path.join(toolboxDir(agentsRoot), box.name, 'SKILL.md');
     await writeFile(file, '改過');
     await syncToolbox(counted, agentsRoot, [box]);
-    expect(downloads).toBe(1);
+    expect(stats.downloads).toBe(1);
     expect(await readFile(file, 'utf8')).toBe('改過');
+  });
+
+  it('兩個對話同時同步同一個項目（zip_path 相同）：依序進行，只下載一次，兩邊都成功', async () => {
+    const { agentsRoot } = await tmpRoots();
+    const box = await seedToolboxSkill(db, (name) => ({ [`${name}/SKILL.md`]: '# x', [`${name}/scripts/a.py`]: 'pass' }));
+    const { counted, stats } = countingDb();
+    await Promise.all([syncToolbox(counted, agentsRoot, [box]), syncToolbox(counted, agentsRoot, [box])]);
+    expect(stats.downloads).toBe(1);
+    expect(await readFile(path.join(toolboxDir(agentsRoot), box.name, 'scripts', 'a.py'), 'utf8')).toBe('pass');
+  });
+
+  it('兩個對話跨過官方更新同時同步（zip_path 不同）：結果只有其中一版的檔案，記號與檔案一致', async () => {
+    const { agentsRoot } = await tmpRoots();
+    const box = await seedToolboxSkill(db, (name) => ({ [`${name}/SKILL.md`]: '舊版', [`${name}/old-1.txt`]: '1', [`${name}/old-2.txt`]: '2' }));
+    const newPath = await replaceToolboxZip(db, box.name, { [`${box.name}/SKILL.md`]: '新版', [`${box.name}/new-1.txt`]: '1' });
+    const versions: Record<string, string[]> = {
+      [box.zip_path]: ['.zip-path', 'SKILL.md', 'old-1.txt', 'old-2.txt'],
+      [newPath]: ['.zip-path', 'SKILL.md', 'new-1.txt'],
+    };
+    const dir = path.join(toolboxDir(agentsRoot), box.name);
+    for (let i = 0; i < 3; i++) {
+      const { counted } = countingDb(2);
+      await Promise.all([
+        syncToolbox(counted, agentsRoot, [box]),
+        syncToolbox(counted, agentsRoot, [{ ...box, zip_path: newPath }]),
+      ]);
+      const marker = await readFile(path.join(dir, '.zip-path'), 'utf8');
+      expect(Object.keys(versions)).toContain(marker);
+      expect((await readdir(dir)).sort()).toEqual(versions[marker]);
+      expect(await readFile(path.join(dir, 'SKILL.md'), 'utf8')).toBe(marker === newPath ? '新版' : '舊版');
+    }
   });
 
   it('zip_path 改變時換成新內容並刪掉舊檔', async () => {

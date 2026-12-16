@@ -102,9 +102,28 @@ export async function syncToolbox(db: Db, agentsRoot: string, skills: ToolboxSki
   for (const skill of new Map(skills.map((s) => [s.name, s])).values()) {
     if (!isPlainName(skill.name)) throw new SyncError(`工具箱名稱不合法：${skill.name}`);
     const dir = path.join(root, skill.name);
-    if (await isSynced(dir, skill.zip_path)) continue;
-    await replaceFromZip(db, skill.zip_path, root, dir, TOOLBOX_MODES);
+    // 輪到自己時才檢查記號：前一個對話可能剛同步好同一版
+    await inToolboxQueue(dir, async () => {
+      if (await isSynced(dir, skill.zip_path)) return;
+      await replaceFromZip(db, skill.zip_path, root, dir, TOOLBOX_MODES);
+    });
   }
+}
+
+/**
+ * 同一專案的多個對話在同一個 runtime 程序裡同時同步同一個工具箱項目時，依序進行：
+ * 同時清空再寫入會互刪檔案，跨過官方更新時還會新舊版混在一起
+ */
+const toolboxQueue = new Map<string, Promise<void>>();
+
+function inToolboxQueue(dir: string, fn: () => Promise<void>): Promise<void> {
+  const result = (toolboxQueue.get(dir) ?? Promise.resolve()).then(fn);
+  const tail = result.catch(() => undefined);
+  toolboxQueue.set(dir, tail);
+  void tail.then(() => {
+    if (toolboxQueue.get(dir) === tail) toolboxQueue.delete(dir);
+  });
+  return result;
 }
 
 /**
