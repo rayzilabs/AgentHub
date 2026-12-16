@@ -21,14 +21,20 @@ export const TOOLBOX_DEPS_SCRIPT = [
   'python3 -m pip install python-docx python-pptx openpyxl pypdf pdfplumber pypdfium2 reportlab pdf2image markitdown Pillow defusedxml lxml',
   // 範本的 node 在 /usr/local，全域套件在 /usr/local/lib/node_modules（沙盒以 NODE_PATH 指向這裡）
   'npm install -g --no-audit --no-fund docx pptxgenjs react react-dom react-icons sharp',
-  // Word／PowerPoint 檔常指定微軟正黑體，沙盒沒有這套字型：對應到 Noto Sans CJK TC，轉 PDF 時才不會變方塊
+  // Word／PowerPoint 檔常指定微軟正黑體，沙盒沒有這套字型：對應到 Noto Sans CJK TC，轉 PDF 時才不會變方塊。
+  // UMing 只給 reportlab 用檔案路徑載入，對 fontconfig 隱藏，否則 LibreOffice 遇到沒指定中文字型的文字會挑 UMing CN（簡體字形）。
+  // 沒指定中文字型時 LibreOffice 從 serif 字族找字，偏向 Noto Serif CJK TC（跟台灣 Word 預設新細明體一樣是明體）；
+  // 這兩個 alias 不綁定，英文的 serif／sans-serif 仍是 DejaVu
   'mkdir -p /etc/fonts/conf.d',
-  "cat > /etc/fonts/conf.d/65-agenthub-jhenghei.conf <<'FONTCONF'",
+  "cat > /etc/fonts/conf.d/65-agenthub-cjk.conf <<'FONTCONF'",
   '<?xml version="1.0"?>',
   '<!DOCTYPE fontconfig SYSTEM "fonts.dtd">',
   '<fontconfig>',
   '  <alias binding="same"><family>Microsoft JhengHei</family><prefer><family>Noto Sans CJK TC</family></prefer></alias>',
   '  <alias binding="same"><family>微軟正黑體</family><prefer><family>Noto Sans CJK TC</family></prefer></alias>',
+  '  <selectfont><rejectfont><glob>/usr/share/fonts/truetype/arphic/*</glob></rejectfont></selectfont>',
+  '  <alias><family>serif</family><prefer><family>Noto Serif CJK TC</family></prefer></alias>',
+  '  <alias><family>sans-serif</family><prefer><family>Noto Sans CJK TC</family></prefer></alias>',
   '</fontconfig>',
   'FONTCONF',
   'fc-cache -f',
@@ -44,7 +50,9 @@ export const TOOLBOX_DEPS_CHECKS: [string, string][] = [
   ['pdftoppm', 'pdftoppm -v 2>&1 | head -1'],
   ['qpdf', 'qpdf --version | head -1'],
   ['zip', 'zip -v | head -2'],
-  ['微軟正黑體對應到 Noto Sans CJK', 'fc-match "Microsoft JhengHei" | tee /dev/stderr | grep -q "Noto Sans CJK"'],
+  ['微軟正黑體對應到 Noto Sans CJK TC', 'fc-match "Microsoft JhengHei" | tee /dev/stderr | grep -q "Noto Sans CJK TC"'],
+  ['UMing 對 fontconfig 隱藏', '! fc-list | grep -i uming'],
+  ['英文的 serif 仍是 DejaVu', 'fc-match serif | tee /dev/stderr | grep -q "DejaVu Serif"'],
   [
     'python 套件',
     'python3 -c "import docx, pptx, openpyxl, pypdf, pdfplumber, pypdfium2, reportlab, pdf2image, markitdown, PIL, defusedxml, lxml"',
@@ -54,21 +62,30 @@ export const TOOLBOX_DEPS_CHECKS: [string, string][] = [
     `NODE_PATH=/usr/local/lib/node_modules node -e "require('docx');require('pptxgenjs');require('react');require('react-dom/server');require('react-icons/fa');require('sharp')"`,
   ],
   [
-    'reportlab 內嵌 uming 產生中文 PDF',
+    'reportlab 內嵌 UMing TW 產生中文 PDF',
     [
       'd=$(mktemp -d)',
-      'fc-list :lang=zh-tw file family index | grep -i uming',
-      `python3 -c 'from reportlab.pdfbase import pdfmetrics; from reportlab.pdfbase.ttfonts import TTFont; from reportlab.pdfgen import canvas; pdfmetrics.registerFont(TTFont("UMing", "/usr/share/fonts/truetype/arphic/uming.ttc", subfontIndex=0)); import sys; c = canvas.Canvas(sys.argv[1] + "/t.pdf"); c.setFont("UMing", 14); c.drawString(72, 720, "繁體中文測試：報價單"); c.save()' "$d"`,
-      PDF_FONTS_EMBEDDED('[Uu][Mm]ing'),
+      // uming.ttc 的子字型：0 CN、1 HK、2 TW、3 TW MBE
+      `python3 -c 'from reportlab.pdfbase import pdfmetrics; from reportlab.pdfbase.ttfonts import TTFont; from reportlab.pdfgen import canvas; pdfmetrics.registerFont(TTFont("UMing", "/usr/share/fonts/truetype/arphic/uming.ttc", subfontIndex=2)); import sys; c = canvas.Canvas(sys.argv[1] + "/t.pdf"); c.setFont("UMing", 14); c.drawString(72, 720, "繁體中文測試：報價單"); c.save()' "$d"`,
+      PDF_FONTS_EMBEDDED('UMingTW'),
     ].join(' && '),
   ],
   [
-    'LibreOffice 轉中文 docx 成 PDF（內嵌 Noto Sans CJK）',
+    'LibreOffice 轉指定微軟正黑體的中文 docx 成 PDF（內嵌 Noto Sans CJK）',
+    [
+      'd=$(mktemp -d)',
+      `python3 -c 'import docx, sys; from docx.oxml.ns import qn; p = docx.Document(); r = p.add_paragraph().add_run("繁體中文測試：報價單"); r._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "Microsoft JhengHei"); p.save(sys.argv[1] + "/t.docx")' "$d"`,
+      'timeout 180 soffice --headless --convert-to pdf --outdir "$d" "$d/t.docx"',
+      PDF_FONTS_EMBEDDED('.*NotoSansCJK'),
+    ].join(' && '),
+  ],
+  [
+    'LibreOffice 轉沒指定中文字型的 docx 成 PDF（內嵌 Noto Serif CJK）',
     [
       'd=$(mktemp -d)',
       `python3 -c 'import docx, sys; p = docx.Document(); p.add_paragraph("繁體中文測試：報價單"); p.save(sys.argv[1] + "/t.docx")' "$d"`,
       'timeout 180 soffice --headless --convert-to pdf --outdir "$d" "$d/t.docx"',
-      PDF_FONTS_EMBEDDED('.*Noto.*CJK'),
+      PDF_FONTS_EMBEDDED('.*NotoSerifCJK'),
     ].join(' && '),
   ],
 ];

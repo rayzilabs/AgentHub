@@ -49,6 +49,11 @@ describe('TOOLBOX_DEPS_SCRIPT', () => {
     expect(TOOLBOX_DEPS_SCRIPT).toContain('fc-cache');
   });
 
+  it('UMing 對 fontconfig 隱藏，沒指定中文字型時偏向台灣字形的 Noto', () => {
+    expect(TOOLBOX_DEPS_SCRIPT).toContain('<rejectfont><glob>/usr/share/fonts/truetype/arphic/*</glob></rejectfont>');
+    expect(TOOLBOX_DEPS_SCRIPT).toContain('<alias><family>serif</family><prefer><family>Noto Serif CJK TC</family></prefer></alias>');
+  });
+
   it('不含 tesseract', () => {
     expect(TOOLBOX_DEPS_SCRIPT.toLowerCase()).not.toContain('tesseract');
   });
@@ -57,7 +62,7 @@ describe('TOOLBOX_DEPS_SCRIPT', () => {
 describe('TOOLBOX_DEPS_CHECKS', () => {
   const all = TOOLBOX_DEPS_CHECKS.map(([, c]) => c).join('\n');
   it('涵蓋執行檔、字型對應、python／node 匯入與中文 PDF／LibreOffice 轉檔', () => {
-    for (const s of ['soffice --version', 'pandoc --version', 'pdftoppm -v', 'qpdf --version', 'zip -v', 'Microsoft JhengHei', 'Noto Sans CJK', "require('docx')", 'uming.ttc', 'pdffonts', '--convert-to pdf', 'fc-list']) {
+    for (const s of ['soffice --version', 'pandoc --version', 'pdftoppm -v', 'qpdf --version', 'zip -v', 'Microsoft JhengHei', 'Noto Sans CJK', "require('docx')", 'uming.ttc', 'subfontIndex=2', 'UMingTW', 'pdffonts', '--convert-to pdf', 'NotoSansCJK', 'NotoSerifCJK', 'fc-list']) {
       expect(all).toContain(s);
     }
   });
