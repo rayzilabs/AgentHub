@@ -1,0 +1,6 @@
+[
+  { "name": "docx", "title": "Word 文件", "summary": "產生、編輯、讀取 Word（.docx）檔，可放圖片、表格、追蹤修訂與註解，也能把已有的回覆轉成 Word。" },
+  { "name": "pdf", "title": "PDF", "summary": "讀取、擷取文字與表格、合併、拆分、旋轉、加浮水印、填表單，也能產生 PDF（沒有 OCR，掃描檔無法辨識文字）。" },
+  { "name": "pptx", "title": "PowerPoint 簡報", "summary": "產生、編輯、讀取 PowerPoint（.pptx）簡報，含圖表、版面主題與講者備註。" },
+  { "name": "xlsx", "title": "Excel 試算表", "summary": "產生、編輯、讀取 Excel（.xlsx）試算表，含公式、格式、圖表，並自動重算檢查公式錯誤。" }
+]
