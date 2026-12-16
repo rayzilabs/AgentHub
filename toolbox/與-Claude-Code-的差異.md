@@ -36,7 +36,7 @@
 
 - 刪除 `pdftk` 段（沙盒沒有），改成指向 `qpdf`、`pypdf`。
 - 「Extract Text from Scanned PDFs」的 `pytesseract` 範例、`REFERENCE.md` 的 OCR 備援、速查表的 OCR 列：改成「沙盒沒有 OCR」，掃描檔如實告訴使用者辨識不了；description 的「OCR on scanned PDFs to make them searchable」同步改掉。
-- 新增中文字型段：第一選擇是 python-docx／docx 產 docx 再用 `soffice.py --convert-to pdf --outdir` 轉檔（LibreOffice 用 fontconfig 把微軟正黑體對應到 Noto Sans CJK TC 並嵌入）。reportlab 只在 docx 不適合時用，且改註冊 TrueType 的 AR PL UMing（`fonts-arphic-uming`，Task 7 加進沙盒）；原因：Debian 的 NotoSansCJK `.ttc` 是 CFF 輪廓，reportlab `TTFont` 不支援。
+- 新增中文字型段：第一選擇是 python-docx／docx 產 docx 再用 `soffice.py --convert-to pdf --outdir` 轉檔（LibreOffice 用 fontconfig 把微軟正黑體對應到 Noto Sans CJK TC 並嵌入）。reportlab 只在 docx 不適合時用，且改註冊 TrueType 的 AR PL UMing 台灣版子字型（`fonts-arphic-uming` 的 `uming.ttc`，`subfontIndex=2`）；原因：Debian 的 NotoSansCJK `.ttc` 是 CFF 輪廓，reportlab `TTFont` 不支援。沙盒的 fontconfig 把 UMing 隱藏（只給 reportlab 用路徑載入），並讓沒指定中文字型的文字偏向 Noto Serif CJK TC；否則 LibreOffice 會挑 UMing 的簡體字形版本（2026-12-16 範本檢查時發現）。
 - 速查表與 Next Steps 不再推薦 pdf-lib（沙盒沒預裝），表單填寫只列 pypdf；`REFERENCE.md` 的 pdf-lib 區段開頭註明沒預裝、需 `npm install pdf-lib`。
 - 新增預裝清單說明。
 - 新增 `scripts/office/soffice.py`：從 docx 原樣複製（未修改，跟 pptx、xlsx 自帶的那份相同）。中文字型段用 `${CLAUDE_SKILL_DIR}/scripts/office/soffice.py` 轉檔，只勾 pdf 的顧問沙盒裡沒有 docx 工具箱，不能指向別的 skill 資料夾。

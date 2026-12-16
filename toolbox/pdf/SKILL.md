@@ -50,12 +50,12 @@ reportlab 內建字型沒有中文，直接寫中文會變方塊。產中文 PDF
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 
-# subfontIndex 要先確認：fc-list :lang=zh-tw file family index | grep -i uming
-pdfmetrics.registerFont(TTFont("UMing", "/usr/share/fonts/truetype/arphic/uming.ttc", subfontIndex=0))
+# uming.ttc 的子字型：0 簡體字形（CN）、1 香港（HK）、2 台灣（TW）；一律用 2
+pdfmetrics.registerFont(TTFont("UMing", "/usr/share/fonts/truetype/arphic/uming.ttc", subfontIndex=2))
 # Paragraph 樣式的 fontName 設 "UMing"；canvas 用 c.setFont("UMing", 12)
 ```
 
-做完同樣用 `pdffonts output.pdf` 檢查已嵌入。UMing 沒有粗體，要強調就換字級或加底色，不要用 `<b>`。Word、PowerPoint 檔案裡寫的字型名稱是 `Microsoft JhengHei`，PDF 檔裡嵌的是 Noto Sans CJK TC 或 AR PL UMing，兩者不同是正常的。
+做完同樣用 `pdffonts output.pdf` 檢查已嵌入。UMing 沒有粗體，要強調就換字級或加底色，不要用 `<b>`。Word、PowerPoint 檔案裡寫的字型名稱是 `Microsoft JhengHei`，PDF 檔裡嵌的是 Noto Sans CJK（`pdffonts` 顯示的名稱會帶 `jp`，那是 Noto 各地區版本共用的字形表名稱，字形仍是台灣版）或 UMingTW，兩者不同是正常的。UMing 沒有登記給 fontconfig，`fc-list` 看不到它是正常的，照上面的路徑載入即可。
 
 ## Python Libraries
 
