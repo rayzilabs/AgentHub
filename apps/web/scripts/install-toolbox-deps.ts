@@ -5,9 +5,8 @@ import { fileURLToPath } from 'node:url';
 process.loadEnvFile(fileURLToPath(new URL('../../../.env', import.meta.url)));
 
 const { adminDb } = await import('@/lib/supabase/admin');
-const { hostFor, projectMachine, sleepSoon } = await import('@/lib/hosts');
-const { shellQuote } = await import('@/lib/project-runtime');
-const { TOOLBOX_DEPS_SCRIPT } = await import('@/lib/toolbox-deps');
+const { hostFor, projectMachine } = await import('@/lib/hosts');
+const { installToolboxDeps } = await import('@/lib/toolbox-deps');
 
 const db = adminDb();
 const { data: projects, error } = await db.from('projects').select('id, host, sprite_name, sprite_url, host_token').eq('sprite_status', 'ready');
@@ -22,11 +21,7 @@ for (const p of projects) {
   try {
     const m = projectMachine(p);
     if (!m) throw new Error('專案沒有機器名稱或網址');
-    const host = hostFor(m.host);
-    const wasPaused = (await host.status(m)) === 'paused';
-    await host.exec(m, `sudo -n bash -c ${shellQuote(TOOLBOX_DEPS_SCRIPT)}`, { timeoutMs: 900_000 });
-    // 原本暫停的（沒人在用）裝好就讓它很快再睡，免得同時醒著的台數撞到 E2B 的上限；醒著的不動
-    if (wasPaused) await sleepSoon(host, m);
+    await installToolboxDeps(hostFor(m.host), m);
     console.log(`已補裝 ${p.id}`);
   } catch (e) {
     failed.push(p.id);

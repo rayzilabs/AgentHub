@@ -3,12 +3,19 @@
  * 範本建置（scripts/e2b-templates.ts）直接以 root 執行這段；既有沙盒由 scripts/install-toolbox-deps.ts 用 sudo 補裝。
  * 可重複執行：apt、pip、npm 都是冪等的，fontconfig 檔每次覆寫。
  */
+import { sleepSoon } from '@/lib/hosts';
+import type { Machine, RuntimeHost } from '@/lib/hosts/types';
+import { shellQuote } from '@/lib/project-runtime';
+
 export const TOOLBOX_DEPS_SCRIPT = [
   'set -euo pipefail',
   'export DEBIAN_FRONTEND=noninteractive',
-  'apt-get update',
+  // 上次補裝若中途被打斷（沙盒暫停），先把裝到一半的套件設定完，重跑才不會卡在 dpkg was interrupted
+  'dpkg --configure -a',
+  'apt-get -o DPkg::Lock::Timeout=120 update',
   // fonts-arphic-uming：reportlab 只能內嵌 TrueType，Noto CJK 是 CFF（OTF/TTC）不能用，中文 PDF 靠這套
-  'apt-get install -y --no-install-recommends libreoffice-writer libreoffice-calc libreoffice-impress pandoc poppler-utils qpdf fonts-noto-cjk fonts-arphic-uming',
+  // zip：docx／pptx 編輯既有檔案後用 zip -XrDy 重新打包
+  'apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends libreoffice-writer libreoffice-calc libreoffice-impress pandoc poppler-utils qpdf fonts-noto-cjk fonts-arphic-uming zip',
   'rm -rf /var/lib/apt/lists/*',
   // 基底的 python3 在 /usr/local，以它的 pip 全域安裝，所有帳號都 import 得到
   'python3 -m pip install python-docx python-pptx openpyxl pypdf pdfplumber pypdfium2 reportlab pdf2image markitdown Pillow defusedxml lxml',
@@ -36,6 +43,7 @@ export const TOOLBOX_DEPS_CHECKS: [string, string][] = [
   ['pandoc', 'pandoc --version | head -1'],
   ['pdftoppm', 'pdftoppm -v 2>&1 | head -1'],
   ['qpdf', 'qpdf --version | head -1'],
+  ['zip', 'zip -v | head -2'],
   ['微軟正黑體對應到 Noto Sans CJK', 'fc-match "Microsoft JhengHei" | tee /dev/stderr | grep -q "Noto Sans CJK"'],
   [
     'python 套件',
@@ -64,3 +72,25 @@ export const TOOLBOX_DEPS_CHECKS: [string, string][] = [
     ].join(' && '),
   ],
 ];
+
+/** 補裝指令本身最多跑多久 */
+export const TOOLBOX_DEPS_EXEC_TIMEOUT_MS = 900_000;
+/** 補裝前把沙盒存活時間拉長到多久（要比指令逾時長） */
+export const TOOLBOX_DEPS_ALIVE_MS = 20 * 60_000;
+
+/**
+ * 既有沙盒補裝（scripts/install-toolbox-deps.ts 逐台呼叫）。E2B 連線只給沙盒 5 分鐘存活時間，指令的逾時不會延長它，
+ * 補裝跑超過 5 分鐘沙盒就會被暫停、dpkg 停在一半，所以先喚醒再拉長存活時間。
+ * 原本暫停的（沒人在用）不論成敗都讓它很快再睡，免得同時醒著的台數撞到 E2B 的上限；醒著的不動。
+ */
+export async function installToolboxDeps(host: RuntimeHost, m: Machine): Promise<void> {
+  const wasPaused = (await host.status(m)) === 'paused';
+  try {
+    await host.exec(m, 'true');
+    const live = await host.extend(m, TOOLBOX_DEPS_ALIVE_MS);
+    if (live !== 'running') throw new Error(`喚醒後沙盒狀態是 ${live}，無法延長存活時間`);
+    await host.exec(m, `sudo -n bash -c ${shellQuote(TOOLBOX_DEPS_SCRIPT)}`, { timeoutMs: TOOLBOX_DEPS_EXEC_TIMEOUT_MS });
+  } finally {
+    if (wasPaused) await sleepSoon(host, m);
+  }
+}
