@@ -37,6 +37,9 @@ export function TemplateEditor({ initial, orgName, toolbox }: { initial: Templat
     }
   }
 
+  // 已下架的工具箱項目畫面上看不到也取消不了，存檔時略過，否則伺服器會以找不到為由擋掉整份存檔
+  const selected = t.toolbox.filter((n) => toolbox.some((o) => o.name === n));
+
   const applyAll = (updated: TemplateRow) => {
     setT(updated);
     setMcp(updated.mcp_servers.map(toDraft));
@@ -47,7 +50,7 @@ export function TemplateEditor({ initial, orgName, toolbox }: { initial: Templat
       api<TemplateRow>(`/api/templates/${t.id}`, {
         method: 'PATCH',
         json: {
-          name: t.name, description: t.description, category: t.category, domain: t.domain, system_prompt: t.system_prompt, toolbox: t.toolbox,
+          name: t.name, description: t.description, category: t.category, domain: t.domain, system_prompt: t.system_prompt, toolbox: selected,
           mcp_servers: mcp.map(fromDraft),
         },
       }),
@@ -150,7 +153,7 @@ export function TemplateEditor({ initial, orgName, toolbox }: { initial: Templat
             <p className="text-sm text-muted">平台維護的通用 skill，勾選後這位顧問就能使用；平台更新時會自動套用到所有用它的顧問。</p>
             <ul className="mt-3 space-y-2">
               {toolbox.map((s) => {
-                const checked = t.toolbox.includes(s.name);
+                const checked = selected.includes(s.name);
                 return (
                   <li key={s.name}>
                     <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-sunken px-4 py-3">
@@ -158,7 +161,7 @@ export function TemplateEditor({ initial, orgName, toolbox }: { initial: Templat
                         type="checkbox"
                         className="mt-1"
                         checked={checked}
-                        disabled={!checked && t.toolbox.length >= MAX_TOOLBOX}
+                        disabled={!checked && selected.length >= MAX_TOOLBOX}
                         onChange={(e) => setT((p) => ({ ...p, toolbox: e.target.checked ? [...p.toolbox, s.name] : p.toolbox.filter((n) => n !== s.name) }))}
                       />
                       <span>
