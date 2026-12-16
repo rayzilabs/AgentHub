@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { packToolboxSkill, TOOLBOX_ROOT } from '@/lib/toolbox'
 
 const TOOLBOX = path.resolve(__dirname, '../../../toolbox')
 const read = (...p: string[]) => readFileSync(path.join(TOOLBOX, ...p), 'utf8')
@@ -42,6 +43,11 @@ describe.each(['docx', 'pdf', 'pptx', 'xlsx'])('toolbox/%s', (name) => {
     const lines = s.split(/\r?\n/)
     const afterFm = lines.slice(lines.indexOf('---', 1) + 1).join('\n')
     expect(afterFm).toContain('本檔由 AgentHub 修改，原始版本來自 Anthropic')
+  })
+
+  it('能打包成剛好一個同名 skill', async () => {
+    const { skills } = await packToolboxSkill(TOOLBOX_ROOT, name)
+    expect(skills.map((s) => s.name)).toEqual([name])
   })
 
   it('description 有中文觸發詞', () => {
