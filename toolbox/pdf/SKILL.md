@@ -38,19 +38,24 @@ for page in reader.pages:
 
 ## 中文字型（AgentHub）
 
-reportlab 內建字型沒有中文，直接寫中文會變方塊。PDF 是直接畫出來的，字型要自己註冊並嵌進檔案，用沙盒裡的 Noto Sans CJK TC（`fonts-noto-cjk`）：
+reportlab 內建字型沒有中文，直接寫中文會變方塊。產中文 PDF 的第一選擇是走 docx 轉檔：
+
+1. 用 `python-docx`（或 `docx` skill）產 `.docx`，中文字型寫 `Microsoft JhengHei`。
+2. 轉成 PDF，輸出放工作目錄：`python /workspace/toolbox/docx/scripts/office/soffice.py --headless --convert-to pdf --outdir <工作目錄> file.docx`（不要直接呼叫 `soffice`，在沙盒裡會卡住）。LibreOffice 會用 fontconfig 把微軟正黑體對應到 Noto Sans CJK TC 並嵌進 PDF。
+3. 用 `pdffonts output.pdf` 確認中文字型已嵌入（`emb` 欄是 yes）。
+
+只有 docx 路徑不適合時（例如要精確座標繪製）才用 reportlab。沙盒的 Noto Sans CJK 是 CFF 輪廓，reportlab 的 `TTFont` 讀不了，所以改註冊 TrueType 的 AR PL UMing（套件 `fonts-arphic-uming`）：
 
 ```python
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 
-# 路徑用 `fc-list | grep -i "Noto Sans CJK TC"` 確認；.ttc 裡 TC 的 subfontIndex 通常是 3
-pdfmetrics.registerFont(TTFont("NotoSansTC", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", subfontIndex=3))
-pdfmetrics.registerFont(TTFont("NotoSansTC-Bold", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", subfontIndex=3))
-# Paragraph 樣式的 fontName 設 "NotoSansTC"；canvas 用 c.setFont("NotoSansTC", 12)
+# subfontIndex 要先確認：fc-list :lang=zh-tw file family index | grep -i uming
+pdfmetrics.registerFont(TTFont("UMing", "/usr/share/fonts/truetype/arphic/uming.ttc", subfontIndex=0))
+# Paragraph 樣式的 fontName 設 "UMing"；canvas 用 c.setFont("UMing", 12)
 ```
 
-做完用 `pdffonts output.pdf` 確認中文字型有嵌入（`emb` 欄是 yes）。如果 `TTFont` 讀 `.ttc` 報 `postscript outlines are not supported`，就改成先做 `.docx`（`docx` skill）再用 `docx` skill 的轉檔腳本轉 PDF：`python /workspace/toolbox/docx/scripts/office/soffice.py --headless --convert-to pdf file.docx`（LibreOffice 會自己嵌字型；不要直接呼叫 `soffice`，在沙盒裡會卡住）。Word、PowerPoint 檔案裡寫的字型名稱是 `Microsoft JhengHei`，PDF 檔裡嵌的是 Noto Sans CJK TC，兩者不同是正常的。
+做完同樣用 `pdffonts output.pdf` 檢查已嵌入。UMing 沒有粗體，要強調就換字級或加底色，不要用 `<b>`。Word、PowerPoint 檔案裡寫的字型名稱是 `Microsoft JhengHei`，PDF 檔裡嵌的是 Noto Sans CJK TC 或 AR PL UMing，兩者不同是正常的。
 
 ## Python Libraries
 
@@ -306,11 +311,11 @@ with open("encrypted.pdf", "wb") as output:
 | Create PDFs | reportlab | Canvas or Platypus |
 | Command line merge | qpdf | `qpdf --empty --pages ...` |
 | OCR scanned PDFs | (not available) | No OCR in this sandbox |
-| Fill PDF forms | pdf-lib or pypdf (see FORMS.md) | See FORMS.md |
+| Fill PDF forms | pypdf (see FORMS.md) | See FORMS.md |
 
 ## Next Steps
 
 - For advanced pypdfium2 usage, see REFERENCE.md
-- For JavaScript libraries (pdf-lib), see REFERENCE.md
+- For JavaScript libraries (pdf-lib; not preinstalled), see REFERENCE.md
 - If you need to fill out a PDF form, follow the instructions in FORMS.md
 - For troubleshooting guides, see REFERENCE.md

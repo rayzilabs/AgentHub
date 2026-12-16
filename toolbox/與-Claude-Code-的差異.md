@@ -36,7 +36,8 @@
 
 - 刪除 `pdftk` 段（沙盒沒有），改成指向 `qpdf`、`pypdf`。
 - 「Extract Text from Scanned PDFs」的 `pytesseract` 範例、`REFERENCE.md` 的 OCR 備援、速查表的 OCR 列：改成「沙盒沒有 OCR」，掃描檔如實告訴使用者辨識不了；description 的「OCR on scanned PDFs to make them searchable」同步改掉。
-- 新增 reportlab 中文字型段：註冊並嵌入 Noto Sans CJK TC（`TTFont` 讀 `.ttc` 若失敗，改走 docx 轉 PDF）；PDF 裡嵌的是 Noto，不是微軟正黑體。
+- 新增中文字型段：第一選擇是 python-docx／docx 產 docx 再用 `soffice.py --convert-to pdf --outdir` 轉檔（LibreOffice 用 fontconfig 把微軟正黑體對應到 Noto Sans CJK TC 並嵌入）。reportlab 只在 docx 不適合時用，且改註冊 TrueType 的 AR PL UMing（`fonts-arphic-uming`，Task 7 加進沙盒）；原因：Debian 的 NotoSansCJK `.ttc` 是 CFF 輪廓，reportlab `TTFont` 不支援。
+- 速查表與 Next Steps 不再推薦 pdf-lib（沙盒沒預裝），表單填寫只列 pypdf；`REFERENCE.md` 的 pdf-lib 區段開頭註明沒預裝、需 `npm install pdf-lib`。
 - 新增預裝清單說明。
 
 ### pptx（`pptx/SKILL.md`）

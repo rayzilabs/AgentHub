@@ -50,6 +50,8 @@ for i, page in enumerate(pdf):
 
 ### pdf-lib (MIT License)
 
+> 沙盒沒有預裝 pdf-lib，需要時 `npm install pdf-lib` 到工作目錄。
+
 pdf-lib is a powerful JavaScript library for creating and modifying PDF documents in any JavaScript environment.
 
 #### Load and Manipulate Existing PDF
