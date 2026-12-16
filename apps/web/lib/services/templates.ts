@@ -5,6 +5,7 @@ import { requirementsProblems } from '@/lib/requirements';
 import type { McpServer, TemplateInput, TemplatePatch } from '@/lib/schemas';
 import { parseSkillsZip, SkillZipError, type SkillMeta } from '@/lib/skills-zip';
 import type { Db } from '@/lib/supabase/admin';
+import { getToolboxSummaries, toolboxSkillNames, type ToolboxSummary } from './toolbox';
 import { getMembership, requireAdmin, requireMember, type OrgRole } from './orgs';
 
 export type TemplateRow = {
@@ -21,13 +22,15 @@ export type TemplateRow = {
   skills_zip_path: string | null;
   skills: SkillMeta[];
   mcp_servers: McpServer[];
+  /** 勾選的官方工具箱 skill 名稱（toolbox_skills.name） */
+  toolbox: string[];
   status: 'draft' | 'pending' | 'published';
   created_at: string;
   updated_at: string;
 };
 
 /** 能編輯的人看到的完整資料（含 system prompt、skill 檔路徑、MCP 連線設定）。 */
-export type PublishedTemplate = TemplateRow & { creator_name: string; org_name: string | null };
+export type PublishedTemplate = TemplateRow & { creator_name: string; org_name: string | null; toolbox_skills: ToolboxSummary[] };
 
 /** 市集與非擁有者看到的 MCP：只有名稱、連線方式與需要的金鑰，不含指令、網址、headers。 */
 export type PublicMcpServer = Pick<McpServer, 'name' | 'transport' | 'required_secrets'>;
@@ -37,17 +40,18 @@ export type PublicTemplate = Omit<TemplateRow, 'system_prompt' | 'skills_zip_pat
   mcp_servers: PublicMcpServer[];
   creator_name: string;
   org_name: string | null;
+  toolbox_skills: ToolboxSummary[];
 };
 
-const COLUMNS = 'id, creator_id, org_id, name, description, category, domain, system_prompt, skills_zip_path, skills, mcp_servers, status, created_at, updated_at';
-const PUBLIC_COLUMNS = 'id, creator_id, org_id, name, description, category, domain, skills, mcp_servers, status, created_at, updated_at';
+const COLUMNS = 'id, creator_id, org_id, name, description, category, domain, system_prompt, skills_zip_path, skills, mcp_servers, toolbox, status, created_at, updated_at';
+const PUBLIC_COLUMNS = 'id, creator_id, org_id, name, description, category, domain, skills, mcp_servers, toolbox, status, created_at, updated_at';
 const NAMES = 'creator:profiles(display_name), org:organizations(name)';
 const WITH_NAMES = `${COLUMNS}, ${NAMES}`;
 const PUBLIC_WITH_NAMES = `${PUBLIC_COLUMNS}, ${NAMES}`;
 const NOT_FOUND = '找不到這個 agent';
 const NOT_PENDING = '這個顧問不在待核准狀態，請重新整理';
 
-function withNames(row: Record<string, unknown>): PublishedTemplate {
+function withNames(row: Record<string, unknown>): Omit<PublishedTemplate, 'toolbox_skills'> {
   const { creator, org, ...rest } = row;
   return {
     ...(rest as TemplateRow),
@@ -57,11 +61,17 @@ function withNames(row: Record<string, unknown>): PublishedTemplate {
 }
 
 function toPublic(row: Omit<PublishedTemplate, 'system_prompt' | 'skills_zip_path'>): PublicTemplate {
-  const { id, creator_id, org_id, name, description, category, domain, skills, mcp_servers, status, created_at, updated_at, creator_name, org_name } = row;
+  const { id, creator_id, org_id, name, description, category, domain, skills, mcp_servers, toolbox, status, created_at, updated_at, creator_name, org_name, toolbox_skills } = row;
   return {
-    id, creator_id, org_id, name, description, category, domain, skills, status, created_at, updated_at, creator_name, org_name,
+    id, creator_id, org_id, name, description, category, domain, skills, toolbox, toolbox_skills, status, created_at, updated_at, creator_name, org_name,
     mcp_servers: mcp_servers.map((s) => ({ name: s.name, transport: s.transport, required_secrets: s.required_secrets ?? [] })),
   };
+}
+
+/** 用一次查詢補上所有範本勾選的工具箱摘要；已不存在的名稱略過。 */
+async function withToolbox<T extends { toolbox: string[] }>(db: Db, rows: T[]): Promise<(T & { toolbox_skills: ToolboxSummary[] })[]> {
+  const map = await getToolboxSummaries(db, rows.flatMap((r) => r.toolbox ?? []));
+  return rows.map((r) => ({ ...r, toolbox_skills: (r.toolbox ?? []).flatMap((n) => map.get(n) ?? []) }));
 }
 
 /** 公開範本：建立者本人。組織範本：建立者仍是成員，或該組織管理員（role 是 userId 在該組織的身分）。 */
@@ -74,7 +84,7 @@ export async function listPublishedTemplates(db: Db): Promise<PublicTemplate[]> 
   const { data, error } = await db.from('agent_templates').select(PUBLIC_WITH_NAMES)
     .eq('status', 'published').is('org_id', null).order('updated_at', { ascending: false });
   if (error) throw error;
-  return data.map((row) => toPublic(withNames(row)));
+  return (await withToolbox(db, data.map(withNames))).map(toPublic);
 }
 
 /** 推薦顧問的候選：公開加上使用者所屬組織的已上架顧問，固定依建立時間排序；只取公開欄位。 */
@@ -87,7 +97,7 @@ export async function listRecommendableTemplates(db: Db, userId: string, exclude
   if (excludeIds.length) query = query.not('id', 'in', `(${excludeIds.join(',')})`);
   const { data, error } = await query.order('created_at', { ascending: true });
   if (error) throw error;
-  return data.map((row) => toPublic(withNames(row)));
+  return (await withToolbox(db, data.map(withNames))).map(toPublic);
 }
 
 /** 一般成員只看得到已上架的；管理員看得到全部狀態（含待核准）。 */
@@ -97,8 +107,8 @@ export async function listOrgTemplates(db: Db, userId: string, orgId: string): P
   if (role !== 'admin') query = query.eq('status', 'published');
   const { data, error } = await query.order('updated_at', { ascending: false });
   if (error) throw error;
-  return data.map((row) => {
-    const t = toPublic(withNames(row));
+  return (await withToolbox(db, data.map(withNames))).map((row) => {
+    const t = toPublic(row);
     return { ...t, editable: canEdit(t, userId, role) };
   });
 }
@@ -123,7 +133,7 @@ export async function getTemplate(db: Db, id: string, viewerId: string | null): 
   const { data, error } = await db.from('agent_templates').select(WITH_NAMES).eq('id', id).maybeSingle();
   if (error) throw error;
   if (!data) throw new HttpError(404, NOT_FOUND);
-  const row = withNames(data);
+  const [row] = await withToolbox(db, [withNames(data)]);
   let role: OrgRole | null = null;
   if (row.org_id) {
     role = viewerId ? await getMembership(db, viewerId, row.org_id) : null;
@@ -144,8 +154,23 @@ export async function getEditableTemplate(db: Db, userId: string, id: string): P
   return template;
 }
 
-export async function createTemplate(db: Db, userId: string, input: TemplateInput): Promise<TemplateRow> {
+/** 勾選的工具箱 skill 要存在，且 skill 名稱不能跟範本自己上傳的同名（兩邊會裝進同一個目錄）。 */
+async function assertToolbox(db: Db, toolbox: string[], ownSkills: SkillMeta[]): Promise<void> {
+  if (!toolbox.length) return;
+  const found = await toolboxSkillNames(db, toolbox);
+  const own = new Set(ownSkills.map((s) => s.name));
+  for (const name of toolbox) {
+    const skillNames = found.get(name);
+    if (!skillNames) throw new HttpError(400, `找不到工具箱 skill「${name}」`);
+    if (skillNames.some((n) => own.has(n))) {
+      throw new HttpError(400, `工具箱的「${name}」跟你上傳的 skill 同名，請改掉自己 skill 的名稱，或取消勾選工具箱的 ${name}`);
+    }
+  }
+}
+
+export async function createTemplate(db: Db, userId: string, input: Omit<TemplateInput, 'toolbox'> & { toolbox?: string[] }): Promise<TemplateRow> {
   if (input.org_id) await requireMember(db, userId, input.org_id);
+  await assertToolbox(db, input.toolbox ?? [], []);
   const { data, error } = await db.from('agent_templates').insert({ ...input, creator_id: userId }).select(COLUMNS).single();
   if (error) throw error;
   return data as TemplateRow;
@@ -226,6 +251,7 @@ export async function updateTemplate(db: Db, userId: string, id: string, patch: 
   const { process_upload, ...fields } = patch;
   const changes: Record<string, unknown> = { ...fields, updated_at: new Date().toISOString() };
   if (process_upload) Object.assign(changes, await processSkillsUpload(db, id));
+  await assertToolbox(db, patch.toolbox ?? template.toolbox, (changes.skills as SkillMeta[] | undefined) ?? template.skills);
   const { data, error } = await db.from('agent_templates').update(changes).eq('id', id).select(COLUMNS).single();
   if (error) throw error;
   return data as TemplateRow;

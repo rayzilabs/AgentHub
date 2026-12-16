@@ -53,6 +53,8 @@ const TemplateFields = {
   domain: z.enum(['', ...DOMAINS.map((d) => d.id)], '大類只能選金融或企業營運'),
   system_prompt: z.string(),
   mcp_servers: McpServerList,
+  toolbox: z.array(z.string().trim().min(1)).max(4, '工具箱最多勾選 4 個')
+    .refine((l) => new Set(l).size === l.length, '工具箱不能重複勾選'),
 };
 
 export const TemplateInputSchema = z.object({
@@ -62,6 +64,7 @@ export const TemplateInputSchema = z.object({
   domain: TemplateFields.domain.default(''),
   system_prompt: TemplateFields.system_prompt.default(''),
   mcp_servers: TemplateFields.mcp_servers.default([]),
+  toolbox: TemplateFields.toolbox.default([]),
   /** 只在建立時決定；TemplatePatchSchema 刻意沒有這個欄位，公開與組織之間不能互換 */
   org_id: z.uuid('組織 id 格式不對').optional(),
 });
@@ -74,6 +77,7 @@ export const TemplatePatchSchema = z.object({
   domain: TemplateFields.domain.optional(),
   system_prompt: TemplateFields.system_prompt.optional(),
   mcp_servers: TemplateFields.mcp_servers.optional(),
+  toolbox: TemplateFields.toolbox.optional(),
   process_upload: z.boolean().optional(),
 });
 export type TemplatePatch = z.infer<typeof TemplatePatchSchema>;
