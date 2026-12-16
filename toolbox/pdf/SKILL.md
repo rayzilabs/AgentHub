@@ -41,7 +41,7 @@ for page in reader.pages:
 reportlab 內建字型沒有中文，直接寫中文會變方塊。產中文 PDF 的第一選擇是走 docx 轉檔：
 
 1. 用 `python-docx`（或 `docx` skill）產 `.docx`，中文字型寫 `Microsoft JhengHei`。
-2. 轉成 PDF，輸出放工作目錄：`python /workspace/toolbox/docx/scripts/office/soffice.py --headless --convert-to pdf --outdir <工作目錄> file.docx`（不要直接呼叫 `soffice`，在沙盒裡會卡住）。LibreOffice 會用 fontconfig 把微軟正黑體對應到 Noto Sans CJK TC 並嵌進 PDF。
+2. 轉成 PDF，輸出放工作目錄：`python ${CLAUDE_SKILL_DIR}/scripts/office/soffice.py --headless --convert-to pdf --outdir <工作目錄> file.docx`（不要直接呼叫 `soffice`，在沙盒裡會卡住）。LibreOffice 會用 fontconfig 把微軟正黑體對應到 Noto Sans CJK TC 並嵌進 PDF。
 3. 用 `pdffonts output.pdf` 確認中文字型已嵌入（`emb` 欄是 yes）。
 
 只有 docx 路徑不適合時（例如要精確座標繪製）才用 reportlab。沙盒的 Noto Sans CJK 是 CFF 輪廓，reportlab 的 `TTFont` 讀不了，所以改註冊 TrueType 的 AR PL UMing（套件 `fonts-arphic-uming`）：

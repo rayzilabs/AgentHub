@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { packToolboxSkill, TOOLBOX_ROOT } from '@/lib/toolbox'
@@ -53,6 +53,17 @@ describe.each(['docx', 'pdf', 'pptx', 'xlsx'])('toolbox/%s', (name) => {
   it('description 有中文觸發詞', () => {
     const desc = skill().match(/^description:\s*([\s\S]*?)\r?\n(?=\S+:|---)/m)![1]
     expect(desc).toContain(TRIGGER[name])
+  })
+
+  // 顧問只拿得到自己勾的工具箱項目，不能指向別的 skill 資料夾或寫死 runtime 的同步位置
+  it('Markdown 不寫死 /workspace/toolbox/；提到 scripts/office/soffice.py 就自帶這支', () => {
+    const mds = (readdirSync(path.join(TOOLBOX, name), { recursive: true }) as string[]).filter((f) => f.endsWith('.md'))
+    expect(mds).toContain('SKILL.md')
+    for (const f of mds) {
+      const s = read(name, f)
+      expect(s, f).not.toContain('/workspace/toolbox/')
+      if (s.includes('scripts/office/soffice.py')) expect(existsSync(path.join(TOOLBOX, name, 'scripts/office/soffice.py')), f).toBe(true)
+    }
   })
 })
 
