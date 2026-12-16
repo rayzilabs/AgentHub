@@ -59,7 +59,8 @@ runtime 不再持有平台金鑰。每個專案在 Supabase Auth 有一個系統
 | 資料 | 讀 | 新增 | 修改 | 刪除 | 限制 |
 |---|---|---|---|---|---|
 | `auth.users`、`profiles`、`projects` | ❌ | ❌ | ❌ | ❌ | runtime 用不到；`projects.host` 記錄執行環境（sprite／e2b），`host_token` 不進瀏覽器（不在 `PROJECT_COLUMNS`） |
-| `agent_templates` | 只能讀 `creator_id` | ❌ | ❌ | ❌ | 只限自己專案租用的範本；policy 查的是 `agent_instances`，被擋的組織顧問的範本跟著濾掉 |
+| `agent_templates` | 只能讀 `creator_id`、`toolbox` | ❌ | ❌ | ❌ | 只限自己專案租用的範本；policy 查的是 `agent_instances`，被擋的組織顧問的範本跟著濾掉 |
+| `toolbox_skills` | 只能讀 `name`、`skills`、`zip_path` | ❌ | ❌ | ❌ | 官方工具箱目錄，全平台共用，任何 runtime 帳號都讀得到全部列；一般使用者沒有 policy，網站用 `service_role` 讀寫（2026-12-16） |
 | `agent_instances` | ✅ | ❌ | ❌ | ❌ | 自己專案，且組織顧問（`org_id` 不是 null）要通過 `org_instance_problem`（專案擁有者仍是該組織成員、範本仍上架），否則讀不到 |
 | `instance_secrets`／Vault | 只能透過 `get_project_secrets` | ❌ | ❌ | ❌ | 函式本身檢查只能取自己專案 |
 | `threads` | ✅ | ❌ | ❌ | ❌ | 自己專案 |
@@ -84,6 +85,7 @@ runtime 不再持有平台金鑰。每個專案在 Supabase Auth 有一個系統
 | `project_files` | 只能讀 `id`、`project_id`、`folder_id`、`name`、`size`、`content_type`、`source`、`agent_instance_id`、`run_id`、`created_at`、`updated_at` | 只能透過 `deliver_project_file` | ❌ | ❌ | 自己專案；同步到 `/shared` 用。改名、搬移、刪除只有網頁（`service_role`）做得到 |
 | `deliver_project_file` | | | | | runtime 交付檔案的唯一途徑（`security definer`）：函式本身檢查通行證的專案、顧問屬於這個專案、run 屬於這個專案、storage 物件是這個 runtime 帳號自己上傳的（`owner_id`），只能登記到該顧問的資料夾（以顧問名稱命名，被改名或刪掉就重建）底下；檔名、資料夾名不合法就拒絕 |
 | `ensure_folder`、`register_project_file` | | | | | 只有 `service_role` 能執行（網頁上傳、舊檔搬移） |
+| Storage `skills`（工具箱） | 只能下載 | ❌ | ❌ | ❌ | `toolbox/` 底下的 zip，條件是路徑出現在 `toolbox_skills.zip_path`；任何 runtime 帳號都能下載（`runtime_read_toolbox`，2026-12-16） |
 | Storage `project-files` | 列出、下載、簽 1 小時網址 | 只能新增到 `<自己專案 id>/files/` 底下 | ❌ | ❌ | 只限 `<自己專案 id>/` 資料夾；使用者上傳由網頁處理。新增是給交付用的（`runtime_insert_project_files`），不能覆蓋或刪除；bucket 單檔上限 50 MB，runtime 另限單檔 50 MB、每次 run 合計 200 MB。簽名網址只給 `read_file` 確認過與上傳版本逐位元組相同的圖片，只送往 Vertex（模型依網址自己下載），不給顧問、不寫進資料庫（2026-10-30） |
 | Storage `runtime` | ❌ | ❌ | ❌ | ❌ | 安裝時由 Vercel 給一次性下載連結 |
 | Storage `mcp-bundles` | ❌ | ❌ | ❌ | ❌ | 創作者上傳的代管 MCP 套件；部署時由 Vercel 給代管機器一次性下載連結（3b） |
