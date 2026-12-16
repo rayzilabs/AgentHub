@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { formatMemoryIndex, type MemoryIndex } from '../tools/memory';
 import type { SharedFile } from '../sync';
-import type { AgentInstance } from '../types';
+import type { AgentInstance, SkillMeta } from '../types';
 
 export const SUMMARY_HEADINGS = ['## 各面向建議', '## 共識方案', '## 仍有分歧'] as const;
 
@@ -43,6 +43,8 @@ function memorySection(memories: MemoryIndex): string {
 
 export type ConsultantPromptInput = {
   instance: AgentInstance;
+  /** 這次能用的 skill（含工具箱，見 mergeSkills）；沒給時用顧問自己的 */
+  skills?: SkillMeta[];
   workDir: string;
   sharedRoot: string;
   sharedFiles: SharedFile[];
@@ -56,9 +58,10 @@ export type ConsultantPromptInput = {
 };
 
 export function buildConsultantInstructions(p: ConsultantPromptInput): string {
-  const skills = p.instance.skills.length
+  const list = p.skills ?? p.instance.skills;
+  const skills = list.length
     ? [
-        ...p.instance.skills.map((s) => `- ${s.name}：${s.description}`),
+        ...list.map((s) => `- ${s.name}：${s.description}`),
         '工作內容和上面某個 skill 相符時，這是必要步驟：先用 skill 工具載入它，再開始回答或使用其他工具。不要只憑名稱和說明猜內容。',
       ].join('\n')
     : '（沒有 skill）';

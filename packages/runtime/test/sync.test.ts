@@ -3,13 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { chmod, lstat, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { strToU8, zipSync } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../src/db';
 import { SyncError } from '../src/errors';
 import { createSandbox, type Sandbox } from '../src/sandbox';
-import { agentDir, skillsDir, syncSharedFiles, syncSkills } from '../src/sync';
+import { agentDir, skillsDir, syncSharedFiles, syncSkills, syncToolbox, toolboxDir } from '../src/sync';
 import {
-  type Roots, runtimeDb, runtimeToken, seedProject, seedSharedFile, seedUser, testDb, tmpRoots, uploadSkillsZip,
+  type Roots, removeSeededToolbox, replaceToolboxZip, runtimeDb, runtimeToken, seedProject, seedSharedFile, seedToolboxSkill, seedUser,
+  testDb, tmpRoots, uploadSkillsZip,
 } from './helpers';
 
 const db = testDb();
@@ -87,6 +88,95 @@ describe('syncSkills', () => {
     await expect(
       syncSkills(db, agentsRoot, { id: randomUUID(), skills_zip_path: `${randomUUID()}/missing.zip` }),
     ).rejects.toBeInstanceOf(SyncError);
+  });
+});
+
+describe('syncToolbox', () => {
+  afterAll(() => removeSeededToolbox(db));
+
+  it('以 runtime 帳號下載並解壓到 toolboxDir/<name>；沒有 toolbox 資料夾時建立', async () => {
+    const projectId = await seedProject(db, await seedUser(db));
+    const rdb = runtimeDb(await runtimeToken(db, projectId));
+    const { agentsRoot } = await tmpRoots();
+    const box = await seedToolboxSkill(db, (name) => ({ [`${name}/SKILL.md`]: '# 工具箱', [`${name}/scripts/run.py`]: 'print(1)' }));
+    await syncToolbox(rdb, agentsRoot, [box]);
+    const dir = path.join(toolboxDir(agentsRoot), box.name);
+    expect(await readFile(path.join(dir, 'SKILL.md'), 'utf8')).toBe('# 工具箱');
+    expect(await readFile(path.join(dir, 'scripts', 'run.py'), 'utf8')).toBe('print(1)');
+  });
+
+  it('zip_path 相同時不重新下載；同一次同步裡重複的名稱只下載一次', async () => {
+    const { agentsRoot } = await tmpRoots();
+    const box = await seedToolboxSkill(db);
+    const counted = testDb();
+    let downloads = 0;
+    const from = counted.storage.from.bind(counted.storage);
+    vi.spyOn(counted.storage, 'from').mockImplementation((id: string) => {
+      const api = from(id);
+      const download = api.download.bind(api);
+      api.download = ((...a: Parameters<typeof download>) => {
+        downloads++;
+        return download(...a);
+      }) as typeof api.download;
+      return api;
+    });
+    await syncToolbox(counted, agentsRoot, [box, box]);
+    expect(downloads).toBe(1);
+
+    const file = path.join(toolboxDir(agentsRoot), box.name, 'SKILL.md');
+    await writeFile(file, '改過');
+    await syncToolbox(counted, agentsRoot, [box]);
+    expect(downloads).toBe(1);
+    expect(await readFile(file, 'utf8')).toBe('改過');
+  });
+
+  it('zip_path 改變時換成新內容並刪掉舊檔', async () => {
+    const { agentsRoot } = await tmpRoots();
+    const box = await seedToolboxSkill(db, (name) => ({ [`${name}/SKILL.md`]: '舊版', [`${name}/old.txt`]: 'x' }));
+    await syncToolbox(db, agentsRoot, [box]);
+    const zipPath = await replaceToolboxZip(db, box.name, { [`${box.name}/SKILL.md`]: '新版' });
+    await syncToolbox(db, agentsRoot, [{ ...box, zip_path: zipPath }]);
+    const dir = path.join(toolboxDir(agentsRoot), box.name);
+    expect(await readFile(path.join(dir, 'SKILL.md'), 'utf8')).toBe('新版');
+    expect(await exists(path.join(dir, 'old.txt'))).toBe(false);
+  });
+
+  it('zip 內有 ../、絕對路徑或別的 skill 的資料夾：整包拒絕（SyncError 含 zip 路徑），toolboxDir 外與自己的資料夾都沒有新檔', async () => {
+    const { agentsRoot } = await tmpRoots();
+    const base = path.dirname(toolboxDir(agentsRoot));
+    const evil = randomUUID();
+    const bad = [
+      await seedToolboxSkill(db, (name) => ({ [`${name}/SKILL.md`]: 'ok', [`${name}/../../${evil}.txt`]: 'x' })),
+      await seedToolboxSkill(db, (name) => ({ [`${name}/SKILL.md`]: 'ok', [`/${evil}.txt`]: 'x' })),
+      await seedToolboxSkill(db, (name) => ({ [`${name}/SKILL.md`]: 'ok', [`other-${evil}/SKILL.md`]: 'x' })),
+    ];
+    for (const box of bad) {
+      const err = await syncToolbox(db, agentsRoot, [box]).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(SyncError);
+      expect((err as Error).message).toContain(box.zip_path);
+      expect(await exists(path.join(toolboxDir(agentsRoot), box.name, 'SKILL.md'))).toBe(false);
+    }
+    expect(await exists(path.join(base, `${evil}.txt`))).toBe(false);
+    expect(await exists(path.resolve('/', `${evil}.txt`))).toBe(false);
+    expect(await exists(path.join(toolboxDir(agentsRoot), `other-${evil}`))).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('新建的 toolbox 資料夾與裡面的目錄是 0755、檔案 0644（顧問能讀不能寫）', async () => {
+    const { agentsRoot } = await tmpRoots();
+    const box = await seedToolboxSkill(db, (name) => ({ [`${name}/SKILL.md`]: '# x', [`${name}/scripts/a.py`]: 'pass' }));
+    const old = process.umask(0o077);
+    try {
+      await syncToolbox(db, agentsRoot, [box]);
+    } finally {
+      process.umask(old);
+    }
+    const mode = async (p: string) => (await stat(p)).mode & 0o777;
+    const dir = path.join(toolboxDir(agentsRoot), box.name);
+    expect(await mode(toolboxDir(agentsRoot))).toBe(0o755);
+    expect(await mode(dir)).toBe(0o755);
+    expect(await mode(path.join(dir, 'scripts'))).toBe(0o755);
+    expect(await mode(path.join(dir, 'SKILL.md'))).toBe(0o644);
+    expect(await mode(path.join(dir, 'scripts', 'a.py'))).toBe(0o644);
   });
 });
 

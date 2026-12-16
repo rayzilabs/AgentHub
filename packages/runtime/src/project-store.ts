@@ -1,17 +1,35 @@
 import type { Db } from './db';
-import type { AgentInstance, SecretRow } from './types';
+import type { AgentInstance, SecretRow, ToolboxSkill } from './types';
+
+type TemplateRef = { creator_id: string; toolbox: string[] } | null;
 
 export async function loadInstances(db: Db, projectId: string): Promise<AgentInstance[]> {
   const { data, error } = await db
     .from('agent_instances')
-    .select('id, project_id, template_id, role, name, description, system_prompt, skills_zip_path, skills, mcp_servers, template:agent_templates(creator_id)')
+    .select('id, project_id, template_id, role, name, description, system_prompt, skills_zip_path, skills, mcp_servers, template:agent_templates(creator_id, toolbox)')
     .eq('project_id', projectId)
     .order('created_at', { ascending: true });
   if (error) throw error;
-  return data.map(({ template, ...row }) => ({
-    ...row,
-    creator_id: (template as unknown as { creator_id: string } | null)?.creator_id ?? null,
-  })) as AgentInstance[];
+  const rows = data.map(({ template, ...row }) => ({ row, template: template as unknown as TemplateRef }));
+
+  // 工具箱的勾選即時從範本讀，所有顧問用到的名稱一次查完
+  const names = [...new Set(rows.flatMap((r) => r.template?.toolbox ?? []))];
+  const found = new Map<string, ToolboxSkill>();
+  if (names.length) {
+    const { data: boxes, error: boxError } = await db.from('toolbox_skills').select('name, skills, zip_path').in('name', names);
+    if (boxError) throw boxError;
+    for (const b of boxes as ToolboxSkill[]) found.set(b.name, b);
+  }
+
+  return rows.map(({ row, template }) => {
+    const selected = [...new Set(template?.toolbox ?? [])];
+    return {
+      ...row,
+      creator_id: template?.creator_id ?? null,
+      toolbox: selected.flatMap((n) => found.get(n) ?? []),
+      toolboxMissing: selected.filter((n) => !found.has(n)),
+    };
+  }) as AgentInstance[];
 }
 
 export async function loadSecrets(db: Db, projectId: string): Promise<SecretRow[]> {

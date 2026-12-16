@@ -3,14 +3,14 @@ import { stat } from 'node:fs/promises';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { activeRuns } from '../src/active-runs';
 import { createApp } from '../src/server';
-import { skillsDir } from '../src/sync';
+import { skillsDir, toolboxDir } from '../src/sync';
 import type { Db } from '../src/db';
 import {
-  seedConsultant, seedManager, seedProject, seedTemplate, seedThread, seedUser, testConfig, testDb, tmpRoots,
-  uploadSkillsZip, waitFor, type ConsultantFields,
+  removeSeededToolbox, seedConsultant, seedManager, seedProject, seedTemplate, seedThread, seedToolboxSkill, seedUser, testConfig, testDb,
+  tmpRoots, uploadSkillsZip, waitFor, type ConsultantFields,
 } from './helpers';
 import {
   emptyTurn, errorAfterTextTurn, failingModel, hangAfterTextTurn, hangingModel, mockModel, promptText, steppedModel, textTurn, toolTurn,
@@ -18,6 +18,8 @@ import {
 import type { LanguageModel } from 'ai';
 
 const db = testDb();
+
+afterAll(() => removeSeededToolbox(db));
 
 async function seedEnv(fields: ConsultantFields = {}) {
   const creatorId = await seedUser(db);
@@ -541,6 +543,34 @@ describe('POST /chat', () => {
     const skillFile = path.join(skillsDir(env.roots.agentsRoot, env.consultantId), 'contract', 'SKILL.md');
     await expect(stat(skillFile)).resolves.toBeTruthy();
     expect(promptText(model)).toContain('- contract-review：檢查風險');
+  });
+
+  it('工具箱：範本勾的 skill 同步到 toolbox 資料夾並列進 prompt；同名、已不存在、同步失敗的略過並各警告一次，run 照常', async () => {
+    const box = await seedToolboxSkill(db);
+    const clash = await seedToolboxSkill(db);
+    const broken = await seedToolboxSkill(db, (name) => ({ [`${name}/SKILL.md`]: 'x', [`${name}/../../evil.txt`]: 'x' }));
+    const missing = `test-${randomUUID()}`;
+    const zipPath = await uploadSkillsZip(db, { 'mine/SKILL.md': '# 顧問自己的本文' });
+    const env = await seedEnv({ skills_zip_path: zipPath, skills: [{ name: clash.name, description: '顧問自己的', path: 'mine' }] });
+    await db.from('agent_templates').update({ toolbox: [box.name, clash.name, broken.name, missing] }).eq('id', env.templateId).throwOnError();
+    const model = mockModel(toolTurn('skill', { name: clash.name }), toolTurn('skill', { name: box.name }, 'call-2'), textTurn('好'));
+    const body = await (await post(app(env, model), { thread_id: env.threadId, text: '做文件' })).text();
+    expect((await waitForRunDone(db, env.threadId)).status).toBe('succeeded');
+
+    await expect(stat(path.join(toolboxDir(env.roots.agentsRoot), box.name, 'SKILL.md'))).resolves.toBeTruthy();
+    const prompt = promptText(model);
+    expect(prompt).toContain(`- ${clash.name}：顧問自己的`);
+    expect(prompt).toContain(`- ${box.name}：測試工具箱`);
+    expect(prompt).not.toContain(`- ${clash.name}：測試工具箱`);
+    expect(prompt).not.toContain(broken.name);
+    // 同名時 load_skill 讀的是顧問自己的；工具箱的從 toolbox 資料夾讀
+    expect(promptText(model, 1)).toContain('顧問自己的本文');
+    expect(promptText(model, 2)).toContain('工具箱本文');
+
+    const once = (text: string) => expect(body.split(text)).toHaveLength(2);
+    once(`工具箱的 ${clash.name} 跟顧問自己的 skill 同名，已略過`);
+    once(`工具箱的 ${missing} 已不存在，已略過`);
+    once(`工具箱的 ${broken.name} 同步失敗，已略過`);
   });
 
   it('瀏覽器中途斷線，run 仍會跑完並寫入 final', async () => {

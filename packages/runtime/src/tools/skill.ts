@@ -61,7 +61,7 @@ export async function loadSkill(o: {
   const skill = o.skills.find((s) => s.name === o.name);
   if (!skill) return { error: `找不到 skill「${o.name}」。可用的 skills：${o.skills.map((s) => s.name).join('、')}` };
 
-  const dir = path.join(o.skillsDir, skill.path);
+  const dir = path.join(skill.root ?? o.skillsDir, skill.path);
   let raw: string;
   try {
     raw = await readFile(path.join(dir, 'SKILL.md'), 'utf8');

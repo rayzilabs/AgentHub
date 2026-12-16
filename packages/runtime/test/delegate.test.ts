@@ -12,7 +12,7 @@ const opts = { toolCallId: 't', messages: [] } as never;
 function consultant(id: string, name: string): AgentInstance {
   return {
     id, name, description: '', project_id: 'p', template_id: null, creator_id: null, role: 'consultant',
-    system_prompt: '', skills_zip_path: null, skills: [], mcp_servers: [],
+    system_prompt: '', skills_zip_path: null, skills: [], mcp_servers: [], toolbox: [], toolboxMissing: [],
   };
 }
 

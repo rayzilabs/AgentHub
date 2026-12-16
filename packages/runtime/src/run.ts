@@ -18,7 +18,7 @@ import {
   assertThreadInProject, createRun, deleteMessage, failRunningRuns, finishRun, hasQueued, insertMessage, loadHistory, takeQueued,
   touchMessage, updateMessage, type RunResult,
 } from './run-store';
-import { agentDir, skillsDir, syncSharedFiles, syncSkills } from './sync';
+import { agentDir, skillsDir, syncSharedFiles, syncSkills, syncToolbox } from './sync';
 import { consumeToEnd, hasContent, interruptedMessage, interruptedProgress, textOf, toolRecords } from './ui-stream';
 import { usageRecorder } from './usage';
 
@@ -79,11 +79,19 @@ async function prepareRootAgent(
 
   // 每位顧問一個沙盒帳號；建立失敗就不執行（不在沒有隔離的狀態下替顧問跑指令）
   await ensureConsultantSandboxes(config.SANDBOX_USER, config.AGENTS_ROOT, consultants.map((c) => c.id));
-  // 以下三件事互不相關，同時做；錯誤照原本的順序回報（先檔案同步、再 skill 與套件、最後金鑰）
+  // 以下幾件事互不相關，同時做；錯誤照原本的順序回報（先檔案同步、再 skill 與套件、最後金鑰；工具箱不會失敗）
   // /shared 的寫入與刪除以主管的沙盒帳號執行，不用 runtime 帳號（見 sync.ts）
   const pendingShared = syncSharedFiles(db, config.PROJECT_ID, config.SHARED_ROOT, {
     sandbox: createSandbox(config.SANDBOX_USER), statePath: config.SYNC_STATE_PATH,
   });
+  // 官方工具箱所有顧問共用：用到的同名只同步一次；任何一個失敗（下載不到、zip 路徑不合法）只略過它，
+  // 由用到它的顧問各自警告，不讓 run 失敗
+  const toolboxFailed = new Set<string>();
+  const toolbox = new Map(consultants.flatMap((i) => i.toolbox).map((t) => [t.name, t]));
+  const pendingToolbox = Promise.all([...toolbox.values()].map((t) => syncToolbox(db, config.AGENTS_ROOT, [t]).catch((e) => {
+    toolboxFailed.add(t.name);
+    console.warn(`[sync] 略過工具箱 ${t.name}：${errorText(e)}`);
+  })));
   // 各顧問先同步自己的 skill，再依 skill 的 requirements.txt 以顧問自己的帳號在工作目錄建虛擬環境（裝過的不重裝）
   const pendingEnvs = Promise.all(consultants.map(async (i): Promise<[string, EnvResult]> => {
     await syncSkills(db, config.AGENTS_ROOT, i);
@@ -101,6 +109,7 @@ async function prepareRootAgent(
   images.useSharedFiles(sharedFiles);
   const envs = new Map<string, EnvResult>(await pendingEnvs);
   const secrets = await pendingSecrets;
+  await pendingToolbox;
   // 一個 run 一份：所有顧問交付的檔案合計不超過上限
   const deliveries: DeliveryBudget = { used: 0 };
   const inbox = createInbox({ db, threadId, runId });
@@ -115,6 +124,7 @@ async function prepareRootAgent(
       gateway,
       env: envs.get(root.id),
       inbox,
+      toolboxFailed,
     });
     return { rootId: root.id, streamUI: built.streamUI, close: built.close };
   }
@@ -136,7 +146,7 @@ async function prepareRootAgent(
   const built = await buildManager({
     db, model, config, manager, consultants, sharedFiles, record, clock, images, inbox,
     runner: createConsultantRunner({
-      db, model, config, runId, sharedFiles, secrets, images, envs, deliveries,
+      db, model, config, runId, sharedFiles, secrets, images, envs, deliveries, toolboxFailed,
       wrapUpAt: clock.consultantWrapUpAt, stopAt: clock.consultantStopAt, gateway,
     }),
     onStepEnd: usageRecorder({ db, projectId: config.PROJECT_ID, runId, instance: manager }),

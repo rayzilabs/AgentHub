@@ -6,7 +6,7 @@ import type { AgentInstance } from '../src/types';
 function consultant(name: string): AgentInstance {
   return {
     id: name, project_id: 'p', template_id: null, creator_id: null, role: 'consultant', name,
-    description: '', system_prompt: '', skills_zip_path: null, skills: [], mcp_servers: [],
+    description: '', system_prompt: '', skills_zip_path: null, skills: [], mcp_servers: [], toolbox: [], toolboxMissing: [],
   };
 }
 

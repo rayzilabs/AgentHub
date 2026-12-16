@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { afterAll, describe, expect, it } from 'vitest';
 import { groupSecrets, loadInstances, loadSecrets } from '../src/project-store';
-import { seedProject, seedTemplate, seedUser, testDb } from './helpers';
+import {
+  removeSeededToolbox, runtimeDb, runtimeToken, seedManager, seedProject, seedTemplate, seedToolboxSkill, seedUser, testDb,
+} from './helpers';
 
 const db = testDb();
+
+afterAll(() => removeSeededToolbox(db));
 
 describe('project-store', () => {
   it('loadInstances 帶出範本創作者；loadSecrets 讀回 Vault 金鑰', async () => {
@@ -36,6 +41,30 @@ describe('project-store', () => {
 
     const secrets = await loadSecrets(db, projectId);
     expect(secrets).toEqual([{ instance_id: instanceId, mcp_name: 'finmind', key: 'TOKEN', value: 't-1' }]);
+  });
+
+  it('loadInstances 以 runtime 帳號即時讀範本勾選的工具箱；表裡沒有的名稱放進 toolboxMissing', async () => {
+    const creatorId = await seedUser(db);
+    const projectId = await seedProject(db, await seedUser(db));
+    const box = await seedToolboxSkill(db);
+    const other = await seedToolboxSkill(db);
+    const missing = `test-${randomUUID()}`;
+    const templateId = await seedTemplate(db, creatorId, { toolbox: [box.name, missing] });
+    const { error } = await db.rpc('hire_agent', { p_project_id: projectId, p_template_id: templateId, p_secrets: {} });
+    expect(error).toBeNull();
+    await seedManager(db, projectId);
+    const rdb = runtimeDb(await runtimeToken(db, projectId));
+
+    const [consultant, manager] = await loadInstances(rdb, projectId);
+    expect(consultant.toolbox).toEqual([box]);
+    expect(consultant.toolboxMissing).toEqual([missing]);
+    expect(manager).toMatchObject({ role: 'manager', toolbox: [], toolboxMissing: [] });
+
+    // 租用之後才改範本的勾選，下一次讀就反映（沒有複製進 agent_instances）
+    await db.from('agent_templates').update({ toolbox: [other.name] }).eq('id', templateId).throwOnError();
+    const [after] = await loadInstances(rdb, projectId);
+    expect(after.toolbox).toEqual([other]);
+    expect(after.toolboxMissing).toEqual([]);
   });
 
   it('groupSecrets 只取指定 agent 的金鑰，依 MCP 名稱分組', () => {

@@ -1,11 +1,11 @@
 import { constants } from 'node:fs';
-import { type FileHandle, lstat, mkdir, open, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, type FileHandle, lstat, mkdir, open, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { unzipSync } from 'fflate';
 import { type Db, PROJECT_FILES_BUCKET, projectFilePath } from './db';
 import { errorText, SyncError } from './errors';
 import { runInSandbox, type Sandbox } from './sandbox';
-import type { AgentInstance } from './types';
+import type { AgentInstance, SkillMeta, ToolboxSkill } from './types';
 
 const SKILLS_MARKER = '.zip-path';
 
@@ -30,28 +30,105 @@ export async function syncSkills(
   if (!instance.skills_zip_path) return;
 
   const dir = skillsDir(agentsRoot, instance.id);
-  const current = await readFile(path.join(dir, SKILLS_MARKER), 'utf8').catch(() => null);
-  if (current === instance.skills_zip_path) return;
+  if (await isSynced(dir, instance.skills_zip_path)) return;
+  await replaceFromZip(db, instance.skills_zip_path, dir, dir);
+}
 
-  const { data, error } = await db.storage.from('skills').download(instance.skills_zip_path);
-  if (error || !data) throw new SyncError(`無法下載 skill 檔案 ${instance.skills_zip_path}：${error?.message ?? '空檔案'}`);
+async function isSynced(dir: string, zipPath: string): Promise<boolean> {
+  return (await readFile(path.join(dir, SKILLS_MARKER), 'utf8').catch(() => null)) === zipPath;
+}
+
+type Modes = { dir: number; file: number };
+
+/** 建立資料夾；有給 mode 時，這次新建的每一層都明確 chmod（不受 umask 影響） */
+async function mkdirWithMode(dir: string, mode?: number): Promise<void> {
+  if (mode === undefined) {
+    await mkdir(dir, { recursive: true });
+    return;
+  }
+  // 先找出還不存在的各層（mkdir 回傳的路徑在 Windows 帶 \\?\ 前綴，不能拿來比對）
+  const missing: string[] = [];
+  for (let d = dir; d !== path.dirname(d) && !(await lstat(d).catch(() => null)); d = path.dirname(d)) missing.push(d);
+  await mkdir(dir, { recursive: true });
+  for (const d of missing) await chmod(d, mode);
+}
+
+/**
+ * 下載 zip 換掉 dir 的內容，最後寫記號檔。zip 內的路徑以 base 為準解析，只要有一個不在 dir 裡就整包拒絕、什麼都不寫。
+ * 保留 dir 本身（顧問 skills 的擁有者、群組與 setgid 由佈建設定），只換掉裡面的內容；modes 有值時目錄與檔案都設成指定權限
+ */
+async function replaceFromZip(db: Db, zipPath: string, base: string, dir: string, modes?: Modes): Promise<void> {
+  const { data, error } = await db.storage.from('skills').download(zipPath);
+  if (error || !data) throw new SyncError(`無法下載 skill 檔案 ${zipPath}：${error?.message ?? '空檔案'}`);
   const files = unzipSync(new Uint8Array(await data.arrayBuffer()));
 
   const entries = Object.entries(files).filter(([name]) => !name.endsWith('/'));
   for (const [name] of entries) {
-    const target = path.resolve(dir, name);
-    if (!target.startsWith(dir + path.sep)) throw new SyncError(`skill zip 內含不合法的路徑：${name}`);
+    const target = path.resolve(base, name);
+    if (!target.startsWith(dir + path.sep)) throw new SyncError(`skill zip ${zipPath} 內含不合法的路徑：${name}`);
   }
 
-  // 保留目錄本身（擁有者、群組與 setgid 由佈建設定），只換掉裡面的內容
-  await mkdir(dir, { recursive: true });
+  await mkdirWithMode(dir, modes?.dir);
   for (const name of await readdir(dir)) await rm(path.join(dir, name), { recursive: true, force: true });
-  for (const [name, content] of entries) {
-    const target = path.resolve(dir, name);
-    await mkdir(path.dirname(target), { recursive: true });
+  const write = async (target: string, content: Uint8Array | string) => {
     await writeFile(target, content);
+    if (modes) await chmod(target, modes.file);
+  };
+  for (const [name, content] of entries) {
+    const target = path.resolve(base, name);
+    await mkdirWithMode(path.dirname(target), modes?.dir);
+    await write(target, content);
   }
-  await writeFile(path.join(dir, SKILLS_MARKER), instance.skills_zip_path);
+  await write(path.join(dir, SKILLS_MARKER), zipPath);
+}
+
+/**
+ * 官方工具箱放在 agents 旁邊的 toolbox/<名稱>，所有顧問共用：runtime 建立並擁有，
+ * 目錄 0755、檔案 0644，顧問的沙盒帳號能讀不能寫。正式環境是 /workspace/toolbox
+ */
+export function toolboxDir(agentsRoot: string): string {
+  return path.join(path.dirname(agentsRoot), 'toolbox');
+}
+
+const TOOLBOX_MODES: Modes = { dir: 0o755, file: 0o644 };
+
+/**
+ * 把工具箱的 skill 解壓到 toolboxDir/<名稱>；記號檔的 zip_path 相同就跳過，同名的只處理一次。
+ * zip 裡只能有 <名稱>/ 底下的檔案，其他路徑整包拒絕（SyncError）
+ */
+export async function syncToolbox(db: Db, agentsRoot: string, skills: ToolboxSkill[]): Promise<void> {
+  const root = toolboxDir(agentsRoot);
+  await mkdirWithMode(root, TOOLBOX_MODES.dir);
+  for (const skill of new Map(skills.map((s) => [s.name, s])).values()) {
+    if (!isPlainName(skill.name)) throw new SyncError(`工具箱名稱不合法：${skill.name}`);
+    const dir = path.join(root, skill.name);
+    if (await isSynced(dir, skill.zip_path)) continue;
+    await replaceFromZip(db, skill.zip_path, root, dir, TOOLBOX_MODES);
+  }
+}
+
+/**
+ * 顧問這次能用的 skill：自己的在前，範本勾的工具箱在後（帶 root，從 toolbox 資料夾讀）。
+ * 不改寫 instance.skills：套件安裝只看顧問自己的 skill（工具箱的套件已預裝在沙盒）
+ */
+export function mergeSkills(
+  instance: Pick<AgentInstance, 'skills' | 'toolbox' | 'toolboxMissing'>,
+  agentsRoot: string,
+  failed: ReadonlySet<string> = new Set(),
+): { skills: SkillMeta[]; warnings: string[] } {
+  const root = toolboxDir(agentsRoot);
+  const own = new Set(instance.skills.map((s) => s.name));
+  // 顧問自己的 skill 一律從自己的 skills 資料夾讀：資料裡就算帶了 root 也不採用
+  const skills: SkillMeta[] = instance.skills.map(({ root: _, ...s }) => s);
+  const warnings: string[] = [];
+  for (const box of instance.toolbox) {
+    const clash = box.skills.find((s) => own.has(s.name));
+    if (clash) warnings.push(`工具箱的 ${clash.name} 跟顧問自己的 skill 同名，已略過`);
+    else if (failed.has(box.name)) warnings.push(`工具箱的 ${box.name} 同步失敗，已略過`);
+    else skills.push(...box.skills.map((s) => ({ ...s, root })));
+  }
+  for (const name of instance.toolboxMissing) warnings.push(`工具箱的 ${name} 已不存在，已略過`);
+  return { skills, warnings };
 }
 
 /** 路徑的每一段都只能是單純的名稱，且不超過 Linux 單一名稱的 255 bytes（中文一字 3 bytes，資料庫的 100 字可能超過） */

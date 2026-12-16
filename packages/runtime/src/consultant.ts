@@ -34,6 +34,8 @@ export type ConsultantRunnerDeps = {
   deliveries?: DeliveryBudget;
   /** 各顧問的套件環境，以 instance id 查 */
   envs?: Map<string, EnvResult>;
+  /** 這個 run 同步失敗的工具箱名稱 */
+  toolboxFailed?: ReadonlySet<string>;
 };
 
 export function createConsultantRunner(deps: ConsultantRunnerDeps): ConsultantRunner {
@@ -54,6 +56,7 @@ export function createConsultantRunner(deps: ConsultantRunnerDeps): ConsultantRu
       runId: deps.runId,
       deliveries: deps.deliveries,
       env: deps.envs?.get(instance.id),
+      toolboxFailed: deps.toolboxFailed,
     });
     try {
       const snapshots = readSnapshots(await built.streamUI({ messages: [{ role: 'user', content: task }], abortSignal: signal }));

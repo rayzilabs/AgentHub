@@ -9,7 +9,7 @@ import { modelErrorText } from '../errors';
 import { withInbox, type Inbox } from '../inbox';
 import { connectMcpServers } from '../mcp';
 import { withToolTimes } from '../tool-clock';
-import { agentDir, skillsDir, type SharedFile } from '../sync';
+import { agentDir, mergeSkills, skillsDir, type SharedFile } from '../sync';
 import { createSandbox, sandboxUserFor } from '../sandbox';
 import { bashTool } from '../tools/bash';
 import { readFileTool, writeFileTool } from '../tools/files';
@@ -83,6 +83,8 @@ export type ConsultantContext = {
   deliveries?: DeliveryBudget;
   /** 使用者排隊的訊息；只有根 agent 有，主管派出去的顧問不接 */
   inbox?: Inbox;
+  /** 這個 run 同步失敗的工具箱名稱，略過並警告 */
+  toolboxFailed?: ReadonlySet<string>;
 };
 
 export type PlatformGateway = { baseUrl: string; token: string };
@@ -156,8 +158,10 @@ export async function buildConsultant(ctx: ConsultantContext): Promise<BuiltAgen
   const mcp = await connectMcpServers(ctx.instance.mcp_servers, ctx.secrets, workDir, sandbox, { gateway });
   try {
     const memories = await pendingMemories;
+    const merged = mergeSkills(ctx.instance, ctx.config.AGENTS_ROOT, ctx.toolboxFailed);
     const instructions = buildConsultantInstructions({
       instance: ctx.instance,
+      skills: merged.skills,
       workDir,
       sharedRoot: ctx.config.SHARED_ROOT,
       sharedFiles: ctx.sharedFiles,
@@ -167,7 +171,8 @@ export async function buildConsultant(ctx: ConsultantContext): Promise<BuiltAgen
       envPackages: ctx.env?.packages,
       now: new Date(),
     });
-    const warnings = ctx.env?.failure ? [...mcp.warnings, `顧問 ${ctx.instance.name} 的套件安裝失敗`] : mcp.warnings;
+    const warnings = [...mcp.warnings, ...merged.warnings];
+    if (ctx.env?.failure) warnings.push(`顧問 ${ctx.instance.name} 的套件安裝失敗`);
 
     const tools: ToolSet = {
       bash: bashTool(workDir, sandbox),
@@ -182,9 +187,9 @@ export async function buildConsultant(ctx: ConsultantContext): Promise<BuiltAgen
         instanceId: ctx.instance.id, runId: ctx.runId, budget: ctx.deliveries,
       });
     }
-    if (ctx.instance.skills.length > 0) {
+    if (merged.skills.length > 0) {
       tools.skill = skillTool({
-        skills: ctx.instance.skills, skillsDir: skillsDir(ctx.config.AGENTS_ROOT, ctx.instance.id), sandbox,
+        skills: merged.skills, skillsDir: skillsDir(ctx.config.AGENTS_ROOT, ctx.instance.id), sandbox,
       });
     }
 

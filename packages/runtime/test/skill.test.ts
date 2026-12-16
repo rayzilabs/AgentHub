@@ -62,6 +62,18 @@ describe('loadSkill', () => {
     });
   });
 
+  it('skill 帶 root 時從 root/<path> 讀，資料夾說明行與 ${CLAUDE_SKILL_DIR} 都是那個路徑', async () => {
+    const skillsDir = await skillsFixture({ 'docx/SKILL.md': md('docx', '顧問自己的') });
+    const root = path.join(path.dirname(path.dirname(skillsDir)), 'toolbox');
+    await mkdir(path.join(root, 'docx'), { recursive: true });
+    await writeFile(path.join(root, 'docx', 'SKILL.md'), md('docx', '工具箱的 ${CLAUDE_SKILL_DIR}/x.py'));
+    const dir = path.join(root, 'docx');
+    const withRoot: SkillMeta[] = [{ name: 'docx', description: '文件', path: 'docx', root }];
+    expect(await loadSkill({ skills: withRoot, skillsDir, sandbox: local, name: 'docx' })).toEqual({
+      content: `這個 skill 的資料夾：${dir}（SKILL.md 裡的相對路徑都以這裡為準）\n\n工具箱的 ${dir}/x.py`,
+    });
+  });
+
   it('接受 BOM 與 Windows 換行的 frontmatter', async () => {
     const skillsDir = await skillsFixture({ 'dcf/SKILL.md': `﻿${md('dcf', '本文')}`.replace(/\n/g, '\r\n') });
     const r = (await loadSkill({ skills, skillsDir, sandbox: local, name: 'dcf' })) as { content: string };

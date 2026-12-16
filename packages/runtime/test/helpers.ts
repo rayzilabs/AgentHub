@@ -7,7 +7,7 @@ import { createClient } from '@supabase/supabase-js';
 import { inject } from 'vitest';
 import type { Config } from '../src/config';
 import { createUserDb, type Db } from '../src/db';
-import type { McpServerConfig, SkillMeta } from '../src/types';
+import type { McpServerConfig, SkillMeta, ToolboxSkill } from '../src/types';
 
 /** 測試直接用金鑰連資料庫；正式 runtime 只用 createUserDb（不持有平台金鑰） */
 function createDb(url: string, key: string): Db {
@@ -90,6 +90,35 @@ export async function uploadSkillsZip(db: Db, files: Record<string, string>): Pr
   const { error } = await db.storage.from('skills').upload(objectPath, zip, { contentType: 'application/zip' });
   if (error) throw error;
   return objectPath;
+}
+
+/** 這個測試檔建立的工具箱列與 zip，afterAll 用 removeSeededToolbox 清掉（測試連的是正式資料庫） */
+const seededToolbox: { names: string[]; paths: string[] } = { names: [], paths: [] };
+
+/** 上傳工具箱 zip（不給 files 時是一個名為 name 的 skill）並插入 toolbox_skills；名稱一律 test-<uuid> */
+export async function seedToolboxSkill(db: Db, files?: (name: string) => Record<string, string>): Promise<ToolboxSkill> {
+  const name = `test-${randomUUID()}`;
+  const zipPath = await uploadSkillsZip(db, files?.(name) ?? { [`${name}/SKILL.md`]: `---\nname: ${name}\ndescription: 測試\n---\n\n工具箱本文` });
+  seededToolbox.names.push(name);
+  seededToolbox.paths.push(zipPath);
+  const row = { name, skills: [{ name, description: '測試工具箱', path: name }], zip_path: zipPath };
+  const { error } = await db.from('toolbox_skills').insert({ ...row, title: '測試', summary: '測試' });
+  if (error) throw error;
+  return row;
+}
+
+/** 換掉工具箱的 zip（模擬官方更新），回傳新的 zip_path */
+export async function replaceToolboxZip(db: Db, name: string, files: Record<string, string>): Promise<string> {
+  const zipPath = await uploadSkillsZip(db, files);
+  seededToolbox.paths.push(zipPath);
+  const { error } = await db.from('toolbox_skills').update({ zip_path: zipPath }).eq('name', name);
+  if (error) throw error;
+  return zipPath;
+}
+
+export async function removeSeededToolbox(db: Db): Promise<void> {
+  if (seededToolbox.names.length) await db.from('toolbox_skills').delete().in('name', seededToolbox.names).throwOnError();
+  if (seededToolbox.paths.length) await db.storage.from('skills').remove(seededToolbox.paths);
 }
 
 export type Roots = { agentsRoot: string; sharedRoot: string; sock: string; syncState: string };
