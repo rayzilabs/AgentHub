@@ -1,8 +1,8 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import manifest from '@/app/manifest';
-import { THEME_COLORS, themeBootScript } from '@/lib/theme-color';
+import { setThemeColor, THEME_COLORS, themeBootScript } from '@/lib/theme-color';
 import { config } from '@/proxy';
 
 describe('manifest', () => {
@@ -32,10 +32,59 @@ describe('manifest', () => {
   });
 });
 
+/** 最小的 document 替身：只有 boot script 與 setThemeColor 會用到的部分 */
+function fakeDocument() {
+  type Meta = { name: string; content: string };
+  const metas: Meta[] = [];
+  return {
+    metas,
+    documentElement: { dataset: {} as Record<string, string> },
+    head: { appendChild: (m: Meta) => void metas.push(m) },
+    createElement: () => ({ name: '', content: '' }),
+    querySelector: (sel: string) => (sel === 'meta[name="theme-color"]' ? metas.find((m) => m.name === 'theme-color') ?? null : null),
+  };
+}
+const runBoot = (doc: ReturnType<typeof fakeDocument>, getItem: () => string | null) =>
+  new Function('document', 'localStorage', themeBootScript)(doc, { getItem });
+
 describe('狀態列顏色', () => {
-  it('開頁時若選了深色，inline script 會把 theme-color 改成深色', () => {
-    expect(themeBootScript).toContain('theme-color');
-    expect(themeBootScript).toContain(THEME_COLORS.dark);
+  // theme-color 由 boot script 自己建立，Next 不輸出：Next 管的 meta 換頁時會被換回淺色
+  it('layout 不讓 Next 輸出 theme-color', () => {
+    const layout = readFileSync(fileURLToPath(new URL('../app/layout.tsx', import.meta.url)), 'utf8');
+    expect(layout).not.toMatch(/themeColor\s*:/);
+  });
+
+  it('選了深色：開頁就套深色，並建立深色的 theme-color', () => {
+    const doc = fakeDocument();
+    runBoot(doc, () => 'dark');
+    expect(doc.documentElement.dataset.theme).toBe('dark');
+    expect(doc.metas).toEqual([{ name: 'theme-color', content: THEME_COLORS.dark }]);
+  });
+
+  it('沒選或選淺色：建立淺色的 theme-color', () => {
+    const doc = fakeDocument();
+    runBoot(doc, () => null);
+    expect(doc.documentElement.dataset.theme).toBeUndefined();
+    expect(doc.metas).toEqual([{ name: 'theme-color', content: THEME_COLORS.light }]);
+  });
+
+  it('localStorage 讀不到（無痕、被封鎖）仍建立淺色的 theme-color', () => {
+    const doc = fakeDocument();
+    runBoot(doc, () => { throw new Error('blocked'); });
+    expect(doc.metas).toEqual([{ name: 'theme-color', content: THEME_COLORS.light }]);
+  });
+
+  it('setThemeColor 更新既有的 meta，不重複建立；沒有時補建', () => {
+    const doc = fakeDocument();
+    vi.stubGlobal('document', doc);
+    try {
+      setThemeColor('dark');
+      expect(doc.metas).toEqual([{ name: 'theme-color', content: THEME_COLORS.dark }]);
+      setThemeColor('light');
+      expect(doc.metas).toEqual([{ name: 'theme-color', content: THEME_COLORS.light }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

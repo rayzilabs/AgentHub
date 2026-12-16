@@ -203,7 +203,7 @@ export function TemplateEditor({ initial, orgName }: { initial: TemplateRow; org
         </div>
       </section>
 
-      <div className="material-surface sticky bottom-3 z-10 rounded-[24px] px-4 py-3 shadow-float">
+      <div className="material-surface sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 rounded-[24px] px-4 py-3 shadow-float">
         {message && (
           <p role={message.kind === 'error' ? 'alert' : 'status'} className={`notice mb-3 max-h-[40vh] overflow-y-auto whitespace-pre-line ${message.kind === 'error' ? 'notice-error' : 'notice-info'}`}>
             {message.text}

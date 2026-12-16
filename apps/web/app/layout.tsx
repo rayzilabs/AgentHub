@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { LXGW_WenKai_TC, Noto_Sans_TC } from 'next/font/google';
 import { Nav } from '@/components/nav';
 import { Providers } from '@/components/providers';
-import { THEME_COLORS, themeBootScript } from '@/lib/theme-color';
+import { themeBootScript } from '@/lib/theme-color';
 import 'katex/dist/katex.min.css';
 import './globals.css';
 
@@ -16,8 +16,8 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: 'AgentHub', statusBarStyle: 'default' },
 };
 
+// theme-color 不放這裡，由 themeBootScript 建立（原因見 lib/theme-color.ts）
 export const viewport: Viewport = {
-  themeColor: THEME_COLORS.light,
   viewportFit: 'cover',
 };
 
