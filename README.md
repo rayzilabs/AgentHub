@@ -223,6 +223,8 @@ DEMO_PASSWORD=<密碼> pnpm exec tsx scripts/seed-demo.ts
 
 **Skill zip**：格式與 Claude Code 的 skill 相同。每個 skill 一個資料夾，裡面放 `SKILL.md`，開頭用 YAML 寫 `name`（小寫英文字母、數字、連字號，最多 64 字元）和 `description`（最多 1024 字元）。同一個 zip 可以放多個 skill，資料夾裡的其他檔案也會一起帶進 Sprite。
 
+**官方工具箱**：除了自己上傳的 skill，範本還能勾選平台提供的 docx、pdf、pptx、xlsx（改編自 Anthropic 的文件 skill，最多 4 個），讓顧問產出可編輯的 Word、PDF、簡報與試算表。工具箱由平台維護、更新後既有專案自動跟上；自己的 skill 不能與勾選的工具箱同名。
+
 顧問的 prompt 只列出各 skill 的名稱與說明；工作相符時，顧問用 `skill` 工具載入完整內容。載入時和 Claude Code 一樣支援 `$ARGUMENTS`、`$ARGUMENTS[N]`／`$N`、`${CLAUDE_SKILL_DIR}`，以及在交給模型前先執行的 `` !`指令` ``（以該顧問的沙盒帳號執行）。`allowed-tools`、`model`、`disable-model-invocation` 等其他欄位會接受但忽略；使用者不能用 `/名稱` 直接呼叫 skill。
 
 ```
