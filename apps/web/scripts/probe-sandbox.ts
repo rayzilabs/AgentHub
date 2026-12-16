@@ -369,15 +369,15 @@ try {
   const tbConv = await sh(asUser(A, [
     `cd ${dirA}`,
     `python3 -c 'import docx; p = docx.Document(); p.add_paragraph("繁體中文測試：報價單"); p.save("probe.docx")'`,
-    `/usr/bin/time -v -o /tmp/probe-soffice-time.txt python3 ${tbDir}/scripts/office/soffice.py --headless --convert-to pdf probe.docx`,
+    // 子程序的最高記憶體（ru_maxrss，KB）印到 stderr；只是印出，不影響轉檔的結束碼
+    `python3 -c 'import resource, subprocess, sys; r = subprocess.run(sys.argv[1:]); print("maxrss_kb=%d" % resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss, file=sys.stderr); sys.exit(r.returncode)' python3 ${tbDir}/scripts/office/soffice.py --headless --convert-to pdf probe.docx`,
     'ls probe.pdf && pdffonts probe.pdf',
   ].join(' && ')));
   const tbAfter = await sh(`find ${tbDir} | sort | md5sum`);
-  const peak = await sh(`grep 'Maximum resident' /tmp/probe-soffice-time.txt`);
   record(
     '沙盒帳號能用 skill 的 soffice.py 把 docx 轉成 PDF，輸出在工作目錄、skill 資料夾沒有新檔',
     tbConv.code === 0 && tbConv.out.includes('probe.pdf') && /Noto.*CJK/.test(tbConv.out) && tbBefore.out === tbAfter.out,
-    `轉檔最高記憶體：${peak.out} | ${tbConv.out}`,
+    tbConv.out,
     true,
   );
   // 顧問的 requirements.txt：runtime 以顧問帳號建 --system-site-packages 的虛擬環境再 pip install（見 runtime 的 requirements.ts）。
