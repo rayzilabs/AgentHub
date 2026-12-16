@@ -44,13 +44,22 @@ export default async function TemplatePage({ params }: { params: Promise<{ id: s
 
       <section className="min-w-0 lg:col-start-1">
         <h2 className="group-title text-base">這位顧問會的事</h2>
-        {template.skills.length === 0 && <p className="hint">沒有額外的 skill，只靠創作者寫的工作方法。</p>}
-        {template.skills.length > 0 && (
+        {template.skills.length === 0 && template.toolbox_skills.length === 0 && <p className="hint">沒有額外的 skill，只靠創作者寫的工作方法。</p>}
+        {(template.skills.length > 0 || template.toolbox_skills.length > 0) && (
           <ul className="grid gap-3 sm:grid-cols-2">
             {template.skills.map((s) => (
               <li key={s.name} className="panel min-w-0 p-5 [overflow-wrap:anywhere]">
                 <div className="font-medium">{s.name}</div>
                 <div className="mt-1 text-sm text-muted">{s.description}</div>
+              </li>
+            ))}
+            {template.toolbox_skills.map((s) => (
+              <li key={s.name} className="panel min-w-0 p-5 [overflow-wrap:anywhere]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{s.title}</span>
+                  <span className="chip">官方工具箱</span>
+                </div>
+                <div className="mt-1 text-sm text-muted">{s.summary}</div>
               </li>
             ))}
           </ul>

@@ -11,7 +11,9 @@ import type { TemplateRow } from '@/lib/services/templates';
 
 const STATUS_LABEL = { draft: '草稿', pending: '待核准', published: '已上架' } as const;
 
-export function TemplateEditor({ initial, orgName }: { initial: TemplateRow; orgName: string | null }) {
+const MAX_TOOLBOX = 4;
+
+export function TemplateEditor({ initial, orgName, toolbox }: { initial: TemplateRow; orgName: string | null; toolbox: { name: string; title: string; summary: string }[] }) {
   const [t, setT] = useState(initial);
   const [mcp, setMcp] = useState<McpDraft[]>(initial.mcp_servers.map(toDraft));
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -45,7 +47,7 @@ export function TemplateEditor({ initial, orgName }: { initial: TemplateRow; org
       api<TemplateRow>(`/api/templates/${t.id}`, {
         method: 'PATCH',
         json: {
-          name: t.name, description: t.description, category: t.category, domain: t.domain, system_prompt: t.system_prompt,
+          name: t.name, description: t.description, category: t.category, domain: t.domain, system_prompt: t.system_prompt, toolbox: t.toolbox,
           mcp_servers: mcp.map(fromDraft),
         },
       }),
@@ -141,6 +143,35 @@ export function TemplateEditor({ initial, orgName }: { initial: TemplateRow; org
           </ul>
         ) : (
           <p className="hint mt-3">還沒有 skill。沒有也能上架，顧問只靠 system prompt 工作。</p>
+        )}
+        {toolbox.length > 0 && (
+          <fieldset className="mt-6 border-t border-line pt-4">
+            <legend className="font-medium">官方工具箱</legend>
+            <p className="text-sm text-muted">平台維護的通用 skill，勾選後這位顧問就能使用；平台更新時會自動套用到所有用它的顧問。</p>
+            <ul className="mt-3 space-y-2">
+              {toolbox.map((s) => {
+                const checked = t.toolbox.includes(s.name);
+                return (
+                  <li key={s.name}>
+                    <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-sunken px-4 py-3">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={checked}
+                        disabled={!checked && t.toolbox.length >= MAX_TOOLBOX}
+                        onChange={(e) => setT((p) => ({ ...p, toolbox: e.target.checked ? [...p.toolbox, s.name] : p.toolbox.filter((n) => n !== s.name) }))}
+                      />
+                      <span>
+                        <span className="block font-medium">{s.title}</span>
+                        <span className="block text-sm text-muted">{s.summary}</span>
+                      </span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="hint mt-3">最多勾選 {MAX_TOOLBOX} 個。</p>
+          </fieldset>
         )}
         </div>
       </section>
