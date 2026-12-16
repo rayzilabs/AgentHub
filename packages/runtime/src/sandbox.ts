@@ -8,6 +8,8 @@ export const SANDBOX_WRAPPER = '/usr/local/bin/agenthub-sandbox';
 const ENV_ALLOWLIST = ['PATH', 'LANG', 'TZ'];
 /** Windows 本機開發時，少了這些 bash 等程式會起不來 */
 const WINDOWS_ENV = ['SYSTEMROOT', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE'];
+/** 官方工具箱的 npm 全域套件（docx、pptxgenjs…）裝在這裡；寫死，不從 runtime 自己的環境取 */
+const TOOLBOX_NODE_PATH = '/usr/local/lib/node_modules';
 
 export type Sandbox = {
   /** 以沙盒帳號執行；子行程是新的程序群組領頭（pid 即 pgid） */
@@ -26,6 +28,7 @@ export function sandboxEnv(user: string | undefined, extraEnv: Record<string, st
     const v = process.env[k];
     if (v !== undefined) env[k] = v;
   }
+  if (process.platform !== 'win32') env.NODE_PATH = TOOLBOX_NODE_PATH;
   env.HOME = user ? `/home/${user}` : process.env.HOME ?? process.env.USERPROFILE ?? '/tmp';
   // sudo 會把 PATH 重設成系統預設；另外帶一份給沙盒腳本還原（node、python 裝在 /.sprite/languages 底下）
   if (user && env.PATH) env.SANDBOX_PATH = pathPrefix ? `${pathPrefix}:${env.PATH}` : env.PATH;
@@ -34,7 +37,7 @@ export function sandboxEnv(user: string | undefined, extraEnv: Record<string, st
 }
 
 /** extraEnv 的名稱來自創作者的 MCP 設定，不可信：不能蓋掉沙盒自己的變數，也不能注入會被載入或改變執行方式的變數 */
-const RESERVED_ENV = new Set(['PATH', 'HOME', 'SANDBOX_PATH', 'BASH_ENV', 'ENV', 'IFS', 'SHELLOPTS', 'BASHOPTS', 'CDPATH', 'GLOBIGNORE', 'PS4']);
+const RESERVED_ENV = new Set(['PATH', 'HOME', 'SANDBOX_PATH', 'NODE_PATH', 'BASH_ENV', 'ENV', 'IFS', 'SHELLOPTS', 'BASHOPTS', 'CDPATH', 'GLOBIGNORE', 'PS4']);
 
 function safeExtraEnv(extraEnv: Record<string, string>): Record<string, string> {
   return Object.fromEntries(

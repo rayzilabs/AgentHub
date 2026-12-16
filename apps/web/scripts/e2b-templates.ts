@@ -1,11 +1,13 @@
 import { fileURLToPath } from 'node:url';
 import type { MachineKind } from '@/lib/hosts/types';
+import { TOOLBOX_DEPS_CHECKS, TOOLBOX_DEPS_SCRIPT } from '@/lib/toolbox-deps';
 
 process.loadEnvFile(fileURLToPath(new URL('../../../.env', import.meta.url)));
 
 const { Sandbox, Template } = await import('e2b');
 const { env } = await import('@/lib/env');
 const { E2B_TEMPLATES, createE2bHost } = await import('@/lib/hosts/e2b');
+const { shellQuote } = await import('@/lib/project-runtime');
 
 const apiKey = env.e2bApiKey;
 
@@ -41,6 +43,8 @@ const runtime = base()
   .aptInstall(['golang-go', 'default-jre-headless', 'ruby'], { noInstallRecommends: true })
   // 基底的 python3 在 /usr/local，以它的 pip 全域安裝，所有帳號都 import 得到
   .runCmd('python3 -m pip install numpy pandas')
+  // 官方工具箱（docx／pptx／xlsx／pdf skill）需要的系統與語言套件
+  .runCmd(TOOLBOX_DEPS_SCRIPT)
   .runCmd(HARDEN)
   .setUser('user');
 const mcp = base().runCmd(HARDEN).setUser('user');
@@ -61,6 +65,12 @@ const SECURITY_CHECKS: [string, string][] = [
   ['user 仍可 sudo -n', 'sudo -n true'],
   ['一般帳號能 npm install', `${PLAIN} plain sh -c 'cd "$(mktemp -d)" && npm init -y >/dev/null && npm install --no-audit --no-fund is-number@7 && node -e "require(\\"is-number\\")"'`],
 ];
+
+/** 工具箱套件檢查：user（可 sudo）與沒有 sudo 的一般帳號（沙盒帳號的角度）各跑一次 */
+const TOOLBOX_CHECKS: [string, string][] = TOOLBOX_DEPS_CHECKS.flatMap(([label, cmd]): [string, string][] => [
+  [`${label}（user）`, cmd],
+  [`${label}（plain）`, `${PLAIN} plain bash -c ${shellQuote(cmd)}`],
+]);
 
 type Spec = { name: string; kind: MachineKind; template: ReturnType<typeof base>; cpuCount: number; memoryMB: number; checks: [string, string][] };
 
@@ -84,6 +94,7 @@ const specs: Spec[] = [
       ['ruby', 'ruby --version'],
       ['git', 'git --version'],
       ['curl', 'curl --version | head -1'],
+      ...TOOLBOX_CHECKS,
       ...SECURITY_CHECKS,
     ],
   },

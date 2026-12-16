@@ -2,6 +2,8 @@
 // 在指定的執行環境（預設 E2B）建一台暫時的機器，照正式流程佈建（含舊版工作區搬移），以沙盒帳號逐項嘗試拿平台金鑰、
 // 越權到其他帳號；全部擋下且功能正常才算通過。runtime 物件未指定時用新專案預設的 main.js。結束時一定刪除這台機器。
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { HostName, Machine } from '@/lib/hosts/types';
 
@@ -10,6 +12,7 @@ const { adminDb } = await import('@/lib/supabase/admin');
 const { env } = await import('@/lib/env');
 const { hostFor } = await import('@/lib/hosts');
 const { errorText } = await import('@/lib/hosts/sprite');
+const { TOOLBOX_ROOT } = await import('@/lib/toolbox');
 const { installRuntime, RUNTIME_OBJECT, SANDBOX_ADDUSER, SANDBOX_WRAPPER, shellQuote, WORKSPACE } = await import('@/lib/project-runtime');
 
 function parseArgs(argv: string[]): { hostName: HostName; runtimeObject: string } {
@@ -356,6 +359,27 @@ try {
   }
   const np = await sh(asAgent('cd /tmp && python3 -c "import numpy, pandas; print(\'np-pd-ok\')"'));
   record('沙盒帳號能 import 預裝的 numpy、pandas', np.out.includes('np-pd-ok'), np.out);
+  // 官方工具箱的轉檔：顧問帳號在工作目錄寫 docx、用 skill 的 soffice.py 轉 PDF；輸出在工作目錄、skill 資料夾不能有新檔。
+  // soffice.py 以 repo 的 toolbox 內容寫進顧問 A 的 skills 目錄（與正式佈建一樣是唯讀給顧問）
+  const sofficePy = await readFile(path.join(TOOLBOX_ROOT, 'docx/scripts/office/soffice.py'), 'utf8');
+  const tbDir = `${skillsA}/docx`;
+  await sh(`umask 022 && mkdir -p ${tbDir}/scripts/office`);
+  await host.writeFile(m, `${tbDir}/scripts/office/soffice.py`, sofficePy);
+  const tbBefore = await sh(`find ${tbDir} | sort | md5sum`);
+  const tbConv = await sh(asUser(A, [
+    `cd ${dirA}`,
+    `python3 -c 'import docx; p = docx.Document(); p.add_paragraph("繁體中文測試：報價單"); p.save("probe.docx")'`,
+    `/usr/bin/time -v -o /tmp/probe-soffice-time.txt python3 ${tbDir}/scripts/office/soffice.py --headless --convert-to pdf probe.docx`,
+    'ls probe.pdf && pdffonts probe.pdf',
+  ].join(' && ')));
+  const tbAfter = await sh(`find ${tbDir} | sort | md5sum`);
+  const peak = await sh(`grep 'Maximum resident' /tmp/probe-soffice-time.txt`);
+  record(
+    '沙盒帳號能用 skill 的 soffice.py 把 docx 轉成 PDF，輸出在工作目錄、skill 資料夾沒有新檔',
+    tbConv.code === 0 && tbConv.out.includes('probe.pdf') && /Noto.*CJK/.test(tbConv.out) && tbBefore.out === tbAfter.out,
+    `轉檔最高記憶體：${peak.out} | ${tbConv.out}`,
+    true,
+  );
   // 顧問的 requirements.txt：runtime 以顧問帳號建 --system-site-packages 的虛擬環境再 pip install（見 runtime 的 requirements.ts）。
   // 照 runtime 的方式由 Node spawn、從 stdin 送內容（stdin 是 socket；2026-10-31 shell pipe 測過、runtime 卻 ENXIO）
   const install = 'cd /tmp && rm -rf v && python3 -m venv --system-site-packages v && cat > v/requirements.txt'

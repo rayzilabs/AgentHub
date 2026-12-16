@@ -60,6 +60,8 @@ describe('sandboxEnv', () => {
     expect(env.PATH).toBeTruthy();
     // sudo 會把 PATH 重設成系統預設，另外帶一份給沙盒腳本還原（node、python 在 /.sprite/languages 底下）
     expect(env.SANDBOX_PATH).toBe(env.PATH);
+    // 工具箱的 npm 全域套件裝在 /usr/local/lib/node_modules；寫死的值，不從 runtime 自己的環境取
+    expect(env.NODE_PATH).toBe(process.platform === 'win32' ? undefined : '/usr/local/lib/node_modules');
   });
 
   it('extraEnv（創作者定義的金鑰名稱）不能蓋掉或注入會影響執行的變數', () => {
