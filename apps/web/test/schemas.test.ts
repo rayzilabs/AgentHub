@@ -39,7 +39,7 @@ describe('McpServerSchema', () => {
 describe('TemplateInputSchema', () => {
   it('補上預設值並修剪空白', () => {
     expect(TemplateInputSchema.parse({ name: '  法務顧問 ' })).toEqual({
-      name: '法務顧問', description: '', category: '', domain: '', system_prompt: '', mcp_servers: [],
+      name: '法務顧問', description: '', category: '', domain: '', system_prompt: '', mcp_servers: [], toolbox: [],
     });
   });
 
