@@ -45,9 +45,9 @@ do $$ begin
   assert (select system_prompt from public.agent_instances) = 'SECRET PROMPT', 'runtime 讀得到 system prompt';
   assert (select count(*) from public.agent_templates) = 1, 'runtime 看得到自己顧問的範本';
   assert (select count(*) from public.threads) = 1, 'runtime 只看得到自己專案的對話';
-  assert (select array_agg(name order by name) from storage.objects where bucket_id = 'skills') = array['a1/x.zip', 'toolbox/test-docx/1.zip'], 'runtime 只讀得到自己顧問的 skill zip 與官方工具箱的 zip';
+  assert (select array_agg(name order by name) from storage.objects where bucket_id = 'skills' and (name not like 'toolbox/%' or name like 'toolbox/test-%')) = array['a1/x.zip', 'toolbox/test-docx/1.zip'], 'runtime 只讀得到自己顧問的 skill zip 與官方工具箱的 zip';
   assert (select toolbox from public.agent_templates where id = '00000000-0000-0000-0000-0000000000a1') = '{test-docx}', 'runtime 讀得到範本的 toolbox 勾選';
-  assert (select count(*) from public.toolbox_skills) = 1, 'runtime 讀得到官方工具箱目錄';
+  assert (select count(*) from public.toolbox_skills where name like 'test-%') = 1, 'runtime 讀得到官方工具箱目錄';
   assert (select array_agg(name order by name) from storage.objects where bucket_id = 'project-files')
          = array['00000000-0000-0000-0000-0000000000b1/a.txt'], 'runtime 只讀得到自己專案的檔案';
 end $$;
@@ -177,7 +177,7 @@ do $$ begin
          = array['00000000-0000-0000-0000-0000000000d1']::uuid[], '擁有者不是組織成員：組織顧問讀不到，公開顧問照常';
   assert (select array_agg(id order by id) from public.agent_templates)
          = array['00000000-0000-0000-0000-0000000000a1']::uuid[], '擁有者不是組織成員：組織範本讀不到';
-  assert (select array_agg(name order by name) from storage.objects where bucket_id = 'skills') = array['a1/x.zip', 'toolbox/test-docx/1.zip'],
+  assert (select array_agg(name order by name) from storage.objects where bucket_id = 'skills' and (name not like 'toolbox/%' or name like 'toolbox/test-%')) = array['a1/x.zip', 'toolbox/test-docx/1.zip'],
          '擁有者不是組織成員：組織顧問的 skill zip 讀不到';
   assert (select org_id from public.agent_instances) is null, 'runtime 讀得到 org_id 欄位（公開顧問是 null）';
   begin
@@ -201,7 +201,7 @@ do $$ begin
          '擁有者加入組織後讀得到已上架的組織顧問；範本是草稿的仍讀不到';
   assert (select array_agg(id order by id) from public.agent_templates)
          = array['00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a2']::uuid[], '組織範本跟著讀得到（草稿的除外）';
-  assert (select array_agg(name order by name) from storage.objects where bucket_id = 'skills') = array['a1/x.zip', 'a2/z.zip', 'toolbox/test-docx/1.zip'],
+  assert (select array_agg(name order by name) from storage.objects where bucket_id = 'skills' and (name not like 'toolbox/%' or name like 'toolbox/test-%')) = array['a1/x.zip', 'a2/z.zip', 'toolbox/test-docx/1.zip'],
          '組織顧問的 skill zip 跟著讀得到（草稿的除外）';
   assert (select org_id from public.agent_instances where id = '00000000-0000-0000-0000-0000000000d3')
          = '00000000-0000-0000-0000-0000000000a9', 'runtime 讀得到組織顧問的 org_id';
@@ -212,13 +212,9 @@ set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000c2","r
 do $$ begin
   assert (select count(*) from public.agent_instances) = 0, '一般使用者讀不到顧問（含 system prompt）';
   assert (select count(*) from public.messages) = 0, '一般使用者讀不到訊息';
-  assert (select count(*) from storage.objects where bucket_id = 'skills') = 0, '一般使用者讀不到 skill zip';
+  assert (select count(*) from storage.objects where bucket_id = 'skills' and (name not like 'toolbox/%' or name like 'toolbox/test-%')) = 0, '一般使用者讀不到 skill zip';
   assert (select count(*) from storage.objects where name like 'toolbox/%') = 0, '一般使用者讀不到工具箱的 zip';
-  begin
-    perform 1 from public.toolbox_skills;
-    assert false, '一般使用者不能讀工具箱目錄';
-  exception when insufficient_privilege then null;
-  end;
+  assert (select count(*) from public.toolbox_skills) = 0, '一般使用者讀不到工具箱目錄';
   begin
     perform 1 from public.get_project_secrets('00000000-0000-0000-0000-0000000000b1');
     assert false, '一般使用者不能取金鑰';

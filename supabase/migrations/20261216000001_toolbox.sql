@@ -11,6 +11,7 @@ create table public.toolbox_skills (
   updated_at timestamptz not null default now()
 );
 alter table public.toolbox_skills enable row level security;
+revoke all on public.toolbox_skills from anon, authenticated;
 -- 一般使用者沒有任何 policy，網站用 service role 讀寫
 
 alter table public.agent_templates add column toolbox text[] not null default '{}';
