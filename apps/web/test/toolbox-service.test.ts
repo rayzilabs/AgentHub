@@ -121,4 +121,20 @@ describe('toolbox service', () => {
     expect(got.toolbox).toEqual([goneName]);
     expect(got.toolbox_skills).toEqual([]);
   });
+
+  it('工具箱項目被移除後，範本其他欄位與重新上傳 skill 仍可存檔', async () => {
+    const goneName = `test-${randomUUID()}`;
+    await db.from('toolbox_skills').insert(entry(goneName, '會消失'));
+    const creator = await seedUser(db);
+    const t = await createTemplate(db, creator.id, { ...base, name: 'g', toolbox: [goneName] });
+    await db.from('toolbox_skills').delete().eq('name', goneName);
+    expect((await updateTemplate(db, creator.id, t.id, { name: '改名' })).name).toBe('改名');
+
+    const zip = zipSync({ 'review/SKILL.md': strToU8('---\nname: review\ndescription: 審\n---\n') });
+    const { signedUrl } = await createSkillsUploadUrl(db, creator.id, t.id);
+    const res = await fetch(signedUrl, { method: 'PUT', body: new Blob([zip as BlobPart]), headers: { 'content-type': 'application/zip', 'x-upsert': 'true' } });
+    expect(res.ok).toBe(true);
+    expect((await updateTemplate(db, creator.id, t.id, { process_upload: true })).skills[0].name).toBe('review');
+    await expectStatus(updateTemplate(db, creator.id, t.id, { toolbox: [goneName] }), 400, `找不到工具箱 skill「${goneName}」`);
+  });
 });

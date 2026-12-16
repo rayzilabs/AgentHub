@@ -154,14 +154,20 @@ export async function getEditableTemplate(db: Db, userId: string, id: string): P
   return template;
 }
 
-/** 勾選的工具箱 skill 要存在，且 skill 名稱不能跟範本自己上傳的同名（兩邊會裝進同一個目錄）。 */
-async function assertToolbox(db: Db, toolbox: string[], ownSkills: SkillMeta[]): Promise<void> {
+/**
+ * 勾選的工具箱 skill 不能跟範本自己上傳的 skill 同名（兩邊會裝進同一個目錄）。
+ * mustExist：只在使用者新勾選時檢查名稱存在；之後工具箱項目被移除不擋其他欄位存檔，同名檢查就略過它。
+ */
+async function assertToolbox(db: Db, toolbox: string[], ownSkills: SkillMeta[], mustExist: boolean): Promise<void> {
   if (!toolbox.length) return;
   const found = await toolboxSkillNames(db, toolbox);
   const own = new Set(ownSkills.map((s) => s.name));
   for (const name of toolbox) {
     const skillNames = found.get(name);
-    if (!skillNames) throw new HttpError(400, `找不到工具箱 skill「${name}」`);
+    if (!skillNames) {
+      if (mustExist) throw new HttpError(400, `找不到工具箱 skill「${name}」`);
+      continue;
+    }
     if (skillNames.some((n) => own.has(n))) {
       throw new HttpError(400, `工具箱的「${name}」跟你上傳的 skill 同名，請改掉自己 skill 的名稱，或取消勾選工具箱的 ${name}`);
     }
@@ -170,7 +176,7 @@ async function assertToolbox(db: Db, toolbox: string[], ownSkills: SkillMeta[]):
 
 export async function createTemplate(db: Db, userId: string, input: Omit<TemplateInput, 'toolbox'> & { toolbox?: string[] }): Promise<TemplateRow> {
   if (input.org_id) await requireMember(db, userId, input.org_id);
-  await assertToolbox(db, input.toolbox ?? [], []);
+  await assertToolbox(db, input.toolbox ?? [], [], true);
   const { data, error } = await db.from('agent_templates').insert({ ...input, creator_id: userId }).select(COLUMNS).single();
   if (error) throw error;
   return data as TemplateRow;
@@ -251,7 +257,7 @@ export async function updateTemplate(db: Db, userId: string, id: string, patch: 
   const { process_upload, ...fields } = patch;
   const changes: Record<string, unknown> = { ...fields, updated_at: new Date().toISOString() };
   if (process_upload) Object.assign(changes, await processSkillsUpload(db, id));
-  await assertToolbox(db, patch.toolbox ?? template.toolbox, (changes.skills as SkillMeta[] | undefined) ?? template.skills);
+  await assertToolbox(db, patch.toolbox ?? template.toolbox, (changes.skills as SkillMeta[] | undefined) ?? template.skills, patch.toolbox !== undefined);
   const { data, error } = await db.from('agent_templates').update(changes).eq('id', id).select(COLUMNS).single();
   if (error) throw error;
   return data as TemplateRow;
