@@ -1,7 +1,7 @@
 import type { UIMessage, UIMessageChunk } from 'ai';
 import { describe, expect, it } from 'vitest';
 import {
-  consumeToEnd, hasContent, interruptedProgress, readSnapshots, textOf, textOnly, toolEvents, toolRecords,
+  consumeToEnd, deliveredFiles, hasContent, interruptedProgress, readSnapshots, textOf, textOnly, toolEvents, toolRecords,
 } from '../src/ui-stream';
 
 function chunks(list: UIMessageChunk[]): ReadableStream<UIMessageChunk> {
@@ -131,5 +131,17 @@ describe('ui-stream', () => {
       ],
     } as unknown as UIMessage;
     expect(textOnly(m)).toEqual({ id: 'x', role: 'assistant', parts: [{ type: 'text', text: 'A' }, { type: 'text', text: 'B' }] });
+  });
+
+  it('deliveredFiles 收 deliver_file 與 deliver_files 的成功檔案，略過錯誤', () => {
+    const f = (id: string) => ({ file_id: id, name: `${id}.md`, folder: '顧問/W51', size: 1 });
+    const m = { id: 'm', role: 'assistant', parts: [
+      { type: 'tool-deliver_file', toolCallId: 'a', state: 'output-available', input: {}, output: f('a') },
+      { type: 'tool-deliver_file', toolCallId: 'b', state: 'output-available', input: {}, output: { error: 'x' } },
+      { type: 'tool-deliver_files', toolCallId: 'c', state: 'output-available', input: {},
+        output: { files: [f('c1'), f('c2')], errors: [{ path: 'z', error: 'x' }] } },
+      { type: 'tool-deliver_files', toolCallId: 'd', state: 'input-available', input: {} },
+    ] } as unknown as UIMessage;
+    expect(deliveredFiles(m).map((x) => x.file_id)).toEqual(['a', 'c1', 'c2']);
   });
 });

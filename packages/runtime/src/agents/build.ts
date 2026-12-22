@@ -13,7 +13,7 @@ import { agentDir, mergeSkills, skillsDir, type SharedFile } from '../sync';
 import { createSandbox, sandboxUserFor } from '../sandbox';
 import { bashTool } from '../tools/bash';
 import { readFileTool, writeFileTool } from '../tools/files';
-import { deliverFileTool, type DeliveryBudget } from '../tools/deliver';
+import { deliverFilesTool, deliverFileTool, type DeliveryBudget } from '../tools/deliver';
 import { loadMemoryIndex, memoryTools } from '../tools/memory';
 import { skillTool } from '../tools/skill';
 import type { ImageRegistry } from '../images';
@@ -78,7 +78,7 @@ export type ConsultantContext = {
   images?: ImageRegistry;
   /** 顧問自己的套件環境（見 requirements.ts） */
   env?: EnvResult;
-  /** deliver_file 登記交付檔案所屬的 run，以及這個 run 所有顧問共用的交付額度；兩者都有才提供 deliver_file */
+  /** deliver_file 登記交付檔案所屬的 run，以及這個 run 所有顧問共用的交付額度；兩者都有才提供 deliver_file／deliver_files */
   runId?: string;
   deliveries?: DeliveryBudget;
   /** 使用者排隊的訊息；只有根 agent 有，主管派出去的顧問不接 */
@@ -182,10 +182,12 @@ export async function buildConsultant(ctx: ConsultantContext): Promise<BuiltAgen
       ...mcp.tools,
     };
     if (ctx.runId && ctx.deliveries) {
-      tools.deliver_file = deliverFileTool({
+      const deliver = {
         cwd: workDir, sandbox, db: ctx.db, projectId: ctx.config.PROJECT_ID,
         instanceId: ctx.instance.id, runId: ctx.runId, budget: ctx.deliveries,
-      });
+      };
+      tools.deliver_file = deliverFileTool(deliver);
+      tools.deliver_files = deliverFilesTool(deliver);
     }
     if (merged.skills.length > 0) {
       tools.skill = skillTool({

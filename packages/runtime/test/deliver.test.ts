@@ -3,7 +3,7 @@ import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db';
 import { createSandbox } from '../src/sandbox';
-import { deliverFileTool, FILE_LIMIT_BYTES, RUN_DELIVERY_LIMIT_BYTES } from '../src/tools/deliver';
+import { DELIVER_FILES_MAX, deliverFilesTool, deliverFileTool, FILE_LIMIT_BYTES, RUN_DELIVERY_LIMIT_BYTES } from '../src/tools/deliver';
 import { runtimeDb, runtimeToken, seedConsultant, seedProject, seedThread, seedUser, testDb, tmpRoots } from './helpers';
 
 const opts = { toolCallId: 't', messages: [] } as never;
@@ -155,5 +155,51 @@ describe('deliver_file', () => {
     const b = await run(tool(e), { path: 'r.pdf' });
     expect(a.name).toBe('r.pdf');
     expect(b.name).not.toBe('r.pdf');
+  });
+});
+
+describe('deliver_files', () => {
+  const many = (env: Env, budget = { used: 0 }, limits?: { file: number; run: number }) => deliverFilesTool({
+    cwd: env.dir, sandbox: createSandbox(), db: env.db, projectId: env.projectId,
+    instanceId: env.instanceId, runId: env.runId, budget, limits,
+  });
+  const runMany = (t: ReturnType<typeof many>, files: { path: string; folder?: string; name?: string }[]) =>
+    Promise.resolve(t.execute!({ files }, opts)) as Promise<{ files: Record<string, unknown>[]; errors?: { path: string; error: string }[] }>;
+
+  it('一次交付多個檔案，依序回傳；失敗的列在 errors、不影響其他檔案', async () => {
+    const e = await setup();
+    await writeFile(path.join(e.dir, 'a.md'), 'aa');
+    await writeFile(path.join(e.dir, 'b.png'), 'bbb');
+    const budget = { used: 0 };
+    const out = await runMany(many(e, budget), [
+      { path: 'a.md', folder: '2026-W51' }, { path: 'missing.docx', folder: '2026-W51' }, { path: 'b.png', folder: '2026-W51', name: '圖.png' },
+    ]);
+    expect(out.files).toMatchObject([
+      { name: 'a.md', folder: `${NAME}/2026-W51`, size: 2 }, { name: '圖.png', folder: `${NAME}/2026-W51`, size: 3 },
+    ]);
+    expect(out.errors).toEqual([{ path: 'missing.docx', error: expect.stringContaining('找不到') }]);
+    expect(budget.used).toBe(5);
+    expect(await storageCount(e)).toBe(2);
+  });
+
+  it('全部成功時沒有 errors 欄位；和 deliver_file 共用同一份額度', async () => {
+    const e = await setup();
+    await writeFile(path.join(e.dir, 'a.txt'), '12345');
+    const budget = { used: 0 };
+    const limits = { file: 100, run: 8 };
+    expect(await runMany(many(e, budget, limits), [{ path: 'a.txt' }])).not.toHaveProperty('errors');
+    const out = await runMany(many(e, budget, limits), [{ path: 'a.txt' }]);
+    expect(out.files).toEqual([]);
+    expect(out.errors?.[0].error).toContain('200 MB');
+  });
+
+  it('一次 1～30 個', () => {
+    const schema = deliverFilesTool({
+      cwd: '.', sandbox: createSandbox(), db: {} as Db, projectId: 'p', instanceId: 'i', runId: 'r', budget: { used: 0 },
+    }).inputSchema as unknown as { safeParse: (v: unknown) => { success: boolean } };
+    const files = (n: number) => Array.from({ length: n }, (_, i) => ({ path: `${i}.md` }));
+    expect(schema.safeParse({ files: files(DELIVER_FILES_MAX) }).success).toBe(true);
+    expect(schema.safeParse({ files: files(DELIVER_FILES_MAX + 1) }).success).toBe(false);
+    expect(schema.safeParse({ files: [] }).success).toBe(false);
   });
 });
