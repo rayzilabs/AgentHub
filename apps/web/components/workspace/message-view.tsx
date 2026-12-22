@@ -77,6 +77,11 @@ export function MessageView({ message, speaker, speakerColor, colorOf, animateIn
           const file = tool.output as DeliveredFile | undefined;
           if (typeof file?.file_id === 'string') return <FileCards key={i} files={[file]} />;
         }
+        if (name === 'deliver_files' && tool.state === 'output-available') {
+          // 全部失敗時沒有檔案，照一般工具步驟畫；部分失敗只畫成功的
+          const files = (tool.output as { files?: DeliveredFile[] } | undefined)?.files;
+          if (Array.isArray(files) && files.length > 0) return <FileCards key={i} files={files} />;
+        }
         return <ul key={i} className="my-2"><ToolStep step={settleStep(stepOf(tool, message.metadata), !live)} now={now} /></ul>;
       })}
       {delivered.length > 0 && (
