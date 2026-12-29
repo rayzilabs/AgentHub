@@ -159,6 +159,21 @@ const AGENTS: Record<string, AgentSpec> = {
     // 外國 KYC／KYB 制度（美國制裁名單、政治人物名單、受益所有人申報、英國公司登記、中國工商與失信名單）
     bannedPattern: /OFAC|\bPEP\b|\bUBO\b|Companies House|USCC|失信被执行|统一社会信用代码|\bSEC\b/,
   },
+  ip: {
+    skills: [
+      'copyright-ownership', 'ip-dispute-response', 'ip-setup', 'patent-strategy',
+      'trade-secrets', 'trademark-clearance', 'trademark-filing',
+    ],
+    mcpServers: [{ name: 'taiwan-law', transport: 'remote', hosted: true, required_secrets: [] }],
+    toolNames: ['taiwan_law__search_taiwan_laws', 'taiwan_law__search_taiwan_judgments', 'taiwan_law__get_taiwan_judgment'],
+    playbook: 'ip-playbook',
+    noticeMentions: ['anthropics/claude-for-legal', 'Apache License 2.0', 'jordanteague/TMrex', 'MIT'],
+    // 著作權法第 65 條第 2 項第 3 款的原文「所利用之質量」
+    allowedTerms: { 'copyright-ownership/references/ownership-and-licensing.md': ['質量'] },
+    descriptionPattern: /時用|用：/,
+    // 美國智財制度（聯邦商標法、混淆判斷因素、數位千禧年著作權法的通知下架、美國專利商標局與其審判委員會、美國法典、合理使用的英文說法）與中國、歐盟主管機關
+    bannedPattern: /Lanham|DuPont|Sleekcraft|DMCA|USPTO|TTAB|TSDR|U\.S\.C|fair use|Section 2\(|EUIPO|CNIPA|国家知识产权局|专利/,
+  },
   marketing: {
     skills: [
       'campaign-plan', 'copywriting', 'customer-competitor-research', 'line-official-account',
