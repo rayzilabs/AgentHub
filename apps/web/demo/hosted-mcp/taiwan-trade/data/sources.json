@@ -1,0 +1,16 @@
+{
+  "tariff": {
+    "url": "https://opendata.customs.gov.tw/data/80871/csv.csv",
+    "last_modified": "2025-04-24",
+    "downloaded_at": "2026-12-29T22:34:34+08:00",
+    "rows": 12680,
+    "sha256": "b9d3a7ba23e2ea05a7f379aa9d1bc6a7874dfba81e612c7e7438f4fbac5f43e6"
+  },
+  "rulings": {
+    "url": "https://opendata.customs.gov.tw/data/6713/csv.csv",
+    "last_modified": "2020-04-23",
+    "downloaded_at": "2026-12-29T22:34:35+08:00",
+    "rows": 13470,
+    "sha256": "1db30cc288e7e5e139d54dfb505c111d8cff712213b166fe45cb51e83b1741d9"
+  }
+}

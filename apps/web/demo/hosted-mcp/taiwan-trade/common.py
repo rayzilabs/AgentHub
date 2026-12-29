@@ -1,0 +1,39 @@
+"""共用：下載（誠實標示的 User-Agent、SSL 設定、可讀的錯誤）、台灣時間。"""
+import ssl
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+# 國際貿易署擋 Python 預設的 Python-urllib；這個值 2026-12-29 在本機與 E2B 實測可以下載
+UA = "AgentHub/1.0"
+TAIPEI = timezone(timedelta(hours=8))
+
+# 部分政府網站的憑證鏈過不了 Python 3.13 起預設的嚴格 X.509 檢查；CA 驗證照做，只放寬這一項（同 taiwan-company）
+_SSL = ssl.create_default_context()
+if hasattr(ssl, "VERIFY_X509_STRICT"):
+    _SSL.verify_flags &= ~ssl.VERIFY_X509_STRICT
+
+
+class SourceError(Exception):
+    """官方網站連不上或回了錯誤。"""
+
+
+def fetch(url, timeout=60):
+    """回傳 (內容, 回應標頭)。"""
+    request = urllib.request.Request(url, headers={"User-Agent": UA})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout, context=_SSL) as response:
+            body = response.read()
+            headers = dict(response.headers.items())
+    except urllib.error.HTTPError as e:
+        raise SourceError(f"HTTP {e.code}") from e
+    except (urllib.error.URLError, OSError) as e:
+        raise SourceError(f"連不上（{getattr(e, 'reason', e)}）") from e
+    expected = headers.get("Content-Length")
+    if expected and expected.isdigit() and len(body) != int(expected):
+        raise SourceError(f"下載不完整（收到 {len(body):,}／{int(expected):,} bytes）")
+    return body, headers
+
+
+def now_taipei() -> datetime:
+    return datetime.now(TAIPEI)
