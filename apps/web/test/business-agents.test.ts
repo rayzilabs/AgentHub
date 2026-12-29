@@ -186,6 +186,24 @@ const AGENTS: Record<string, AgentSpec> = {
     noticeMentions: ['anthropics/knowledge-work-plugins', 'Apache License 2.0', 'coreyhaines31/marketingskills', 'MIT'],
     allowedTerms: { 'copywriting/references/tw-wording.md': CHINA_TERMS },
   },
+  esg: {
+    skills: [
+      'customer-esg-questionnaire', 'esg-obligations', 'esg-setup', 'ghg-inventory', 'green-claims-check',
+      'inventory-review', 'sustainability-report',
+    ],
+    mcpServers: [{ name: 'taiwan-law', transport: 'remote', hosted: true, required_secrets: [] }],
+    toolNames: ['taiwan_law__search_taiwan_laws', 'taiwan_law__search_taiwan_regulations'],
+    playbook: 'esg-playbook',
+    noticeMentions: [
+      'mcorbett51090/RavenClaude', 'mohitagw15856/pm-claude-skills', 'takusaotome/claude-skills-library',
+      'msitarzewski/agency-agents', 'microsoft/cat-agent-skills', 'asgard-ai-platform/skills', 'MIT',
+    ],
+    // 「質量平衡法」是環境部盤查辦法的法定用語
+    allowedTerms: { 'ghg-inventory/references/inventory-steps.md': ['質量'] },
+    descriptionPattern: /時用|用：/,
+    // 外國揭露制度與外國排放係數（台灣盤查要用環境部公告係數與能源署電力係數）
+    bannedPattern: /ESRS|\bSEC\b|\bEPA\b|DEFRA|eGRID|SB ?253|SB ?261/,
+  },
 };
 
 describe('business-agents 資料夾都有測試設定', () => {
