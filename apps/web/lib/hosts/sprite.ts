@@ -65,7 +65,7 @@ export async function findService(sprite: Sprite, name: string) {
  * 佈建 runtime 時額外要做的事（接在共用沙盒設定之後，以 runtime 帳號執行）。
  * E2B 範本已裝好語言工具與 numpy、pandas，也沒有 /.sprite/bin 的包裝腳本，所以只有 Sprite 要做。
  */
-export const SPRITE_RUNTIME_SETUP: readonly string[] = [
+const SPRITE_RUNTIME_SETUP: readonly string[] = [
   // /.sprite/bin 的語言包裝腳本（python3、node、go、java…）第一次執行時，會把各自的 export 行寫進 runtime 帳號的
   // /etc/profile.d/languages_env；沙盒帳號寫不進去，於是每種語言在沙盒裡都會失敗（2026-10-30 正式站 75% 的對話撞到）。
   // 由 runtime 帳號先替所有包裝腳本補齊（讀出它們會寫的那行，不執行語言工具本身）；補不了只警告

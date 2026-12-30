@@ -4,6 +4,13 @@ export type Machine = { host: HostName; name: string; url: string; token: string
 export type ServiceSpec = { name: string; cmd: string; args: string[]; httpPort?: number };
 export type Liveness = 'running' | 'paused' | 'gone';
 
+/**
+ * 沒有流量時要醒著多久（E2B 的逾時不看流量；Sprite 不需要）。
+ * project：專案機器建立時、對話轉送前、runtime 對話中定期延長；mcp：代管 MCP 機器建立時與部署中（部署由讀取推進，安裝最多約 9 分鐘）；
+ * mcpRequest：閘道每次轉送給代管 MCP 前（連續使用時不會中途暫停，閒置後暫停）。
+ */
+export const STAY_AWAKE_MS = { project: 5 * 60_000, mcp: 15 * 60_000, mcpRequest: 5 * 60_000 };
+
 export interface RuntimeHost {
   readonly name: HostName;
   /** 機器冷開機或叫醒後，服務會不會自己起來（Sprite 有服務管理員；E2B 沒有，要平台重啟） */

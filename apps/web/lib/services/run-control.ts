@@ -146,7 +146,7 @@ export async function deleteQueued(db: Db, userId: string, threadId: string, id:
   if (data.length === 0) throw new HttpError(409, ALREADY_READ);
 }
 
-/** runtime 對話中定期呼叫（目前只有 E2B 的 runtime 會呼叫；Sprite 靠 Tasks API） */
+/** runtime 對話中定期呼叫 */
 export async function extendForKeepalive(
   db: Db,
   projectId: string,

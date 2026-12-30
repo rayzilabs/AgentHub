@@ -1,6 +1,6 @@
 import { CommandExitError, NotFoundError, SandboxNotFoundError } from 'e2b';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createE2bHost, E2B_LOCKDOWN_SCRIPT, E2B_SERVICE_SCRIPT, E2B_TEMPLATES, E2B_TIMEOUT_MS } from '@/lib/hosts/e2b';
+import { createE2bHost, E2B_LOCKDOWN_SCRIPT, E2B_SERVICE_SCRIPT, E2B_TEMPLATES } from '@/lib/hosts/e2b';
 import type { Machine } from '@/lib/hosts/types';
 
 const machine: Machine = { host: 'e2b', name: 'sbx-1', url: 'https://8080-sbx-1.e2b.app', token: 'tok' };
@@ -41,7 +41,7 @@ describe('create', () => {
     const m = await host.create('agenthub-p1', 'project');
     expect(sdk.create).toHaveBeenCalledWith(E2B_TEMPLATES.project, {
       ...KEY,
-      timeoutMs: E2B_TIMEOUT_MS.project,
+      timeoutMs: 300_000,
       lifecycle: { onTimeout: 'pause', autoResume: true },
       network: { allowPublicTraffic: false },
       metadata: { app: 'agenthub', kind: 'project', claim: 'agenthub-p1' },

@@ -247,7 +247,7 @@ export async function provisionProject(db: Db, projectId: string, hosts: (n: Hos
     const { data: row, error } = await db.from('projects').select('host, sprite_name, sprite_url, host_token').eq('id', projectId).single();
     if (error) throw error;
     const host = hosts(row.host as HostName);
-    // 舊機器還在（含暫停）就沿用：E2B 重建後名稱、網址、通行證都會換
+    // 舊機器還在（含暫停）就沿用
     const existing = projectMachine(row);
     await bringUpProject(db, host, projectId, {
       existing: existing && (await host.status(existing)) !== 'gone' ? existing : null,
@@ -261,10 +261,7 @@ export async function provisionProject(db: Db, projectId: string, hosts: (n: Hos
   }
 }
 
-/**
- * 刪除專案在 host 上的機器；已不在算成功。依 claim（spriteName）交給執行環境刪：
- * E2B 刪掉同 claim 的全部沙盒（連並行佈建或寫回前失敗留下、沒記在資料列上的也清掉），Sprite 的名稱就是 claim。
- */
+/** 依 claim（spriteName）刪除專案在 host 上的全部機器，連並行佈建或寫回前失敗、沒記在資料列上的也清掉；已不在算成功 */
 export async function destroyProjectMachine(host: HostName, projectId: string, hosts: (n: HostName) => RuntimeHost = hostFor): Promise<void> {
   await hosts(host).destroy(spriteName(projectId), 'agenthub-');
 }

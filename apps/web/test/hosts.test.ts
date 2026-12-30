@@ -11,8 +11,8 @@ describe('keepAlive', () => {
   it('依用途決定延長多久：專案 5 分鐘、代管 MCP 部署 15 分鐘、代管 MCP 被呼叫 5 分鐘', async () => {
     const host = fakeRuntimeHost('e2b');
     await keepAlive(host, m, 'project');
-    await keepAlive(host, m, 'deploy');
     await keepAlive(host, m, 'mcp');
+    await keepAlive(host, m, 'mcpRequest');
     expect(host.extend.mock.calls).toEqual([[m, 5 * 60_000], [m, 15 * 60_000], [m, 5 * 60_000]]);
   });
 

@@ -1,9 +1,8 @@
 import { CommandExitError, NotFoundError, Sandbox, type SandboxConnectOpts, type SandboxOpts } from 'e2b';
 import { env } from '@/lib/env';
-import type { Liveness, Machine, MachineKind, RuntimeHost, ServiceSpec } from './types';
+import { STAY_AWAKE_MS, type Liveness, type Machine, type MachineKind, type RuntimeHost, type ServiceSpec } from './types';
 
 export const E2B_TEMPLATES: Record<MachineKind, string> = { project: 'agenthub-runtime', mcp: 'agenthub-mcp' };
-export const E2B_TIMEOUT_MS: Record<MachineKind, number> = { project: 300_000, mcp: 900_000 };
 
 const SVC_PATH = '/usr/local/bin/agenthub-svc';
 
@@ -146,7 +145,7 @@ chown root:root ${tmp} && chmod 755 ${tmp} && if cmp -s ${tmp} ${SVC_PATH}; then
     async create(claim, kind) {
       const sbx = await sdk.create(E2B_TEMPLATES[kind], {
         ...api(),
-        timeoutMs: E2B_TIMEOUT_MS[kind],
+        timeoutMs: STAY_AWAKE_MS[kind],
         lifecycle: { onTimeout: 'pause', autoResume: true },
         network: { allowPublicTraffic: false },
         metadata: { app: 'agenthub', kind, claim },

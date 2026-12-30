@@ -56,7 +56,7 @@ export async function resolveRemoteTarget(db: Db, instanceId: string, mcpName: s
 export async function keepHostedAlive(
   edge: Machine, versionId: string | undefined, hosts: (n: HostName) => RuntimeHost = hostFor,
 ): Promise<void> {
-  if ((await keepAlive(hosts(edge.host), edge, 'mcp')) === 'gone') {
+  if ((await keepAlive(hosts(edge.host), edge, 'mcpRequest')) === 'gone') {
     console.error('[mcp] 代管沙盒已不存在，需要重新部署', versionId);
     throw new HttpError(503, '這個工具服務暫時無法使用');
   }

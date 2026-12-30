@@ -262,7 +262,7 @@ export async function syncVersion(db: Db, versionId: string, ops: HostedOps, now
   // 另一個請求正在建立
   if (!m) return version;
   // 部署由讀取推進，每次讀取都延長，避免安裝做到一半被暫停
-  if ((await keepAlive(ops, m, 'deploy')) === 'gone') return fail('代管環境已不存在，請重新部署', version.log_tail);
+  if ((await keepAlive(ops, m, 'mcp')) === 'gone') return fail('代管環境已不存在，請重新部署', version.log_tail);
   const state = await ops.readState(m);
   if (state.phase === 'failed') return fail(state.error, state.log);
   if (state.phase === 'installing') {
