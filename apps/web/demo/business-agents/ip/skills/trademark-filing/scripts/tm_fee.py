@@ -20,6 +20,7 @@ SOURCE = "商標規費收費標準第 2～4 條（https://law.moj.gov.tw/LawClas
 BASE, OVER_ITEM, RETAIL_OVER = 3000, 200, 500
 EFILE_DISCOUNT, STANDARD_NAMES_DISCOUNT, EXPEDITE = 300, 300, 6000
 REGISTRATION, RENEWAL = 2500, 4000
+CLASS35_FORMAT = "第 35 類要寫成 35:retail=零售批發服務數,other=其他服務數，例如 35:retail=3,other=2"
 
 
 class FeeError(ValueError):
@@ -39,10 +40,10 @@ def parse_class(spec):
         for part in filter(None, rest.split(",")):
             key, _, value = part.partition("=")
             if key not in ("retail", "other") or not value.isdigit():
-                raise FeeError("第 35 類要寫成 35:retail=零售批發服務數,other=其他服務數，例如 35:retail=3,other=2")
+                raise FeeError(CLASS35_FORMAT)
             counts[key] = int(value)
         if not counts:
-            raise FeeError("第 35 類要寫成 35:retail=零售批發服務數,other=其他服務數，例如 35:retail=3,other=2")
+            raise FeeError(CLASS35_FORMAT)
         retail, other = counts.get("retail", 0), counts.get("other", 0)
         fee = BASE + max(0, retail - 5) * RETAIL_OVER + max(0, other - 20) * OVER_ITEM
         detail = f"第 35 類零售批發服務 {retail} 個、其他服務 {other} 個：{fee:,} 元"
@@ -59,13 +60,13 @@ def calculate(specs, efile=False, standard_names=False, expedite=False):
         raise FeeError("至少要給一個類別，例如 --class 25:12")
     if standard_names and not efile:
         raise FeeError("參考名稱減收只適用電子申請，請一起加 --efile")
-    classes, seen = [], set()
+    by_class = {}
     for spec in specs:
         cls, fee, detail = parse_class(spec)
-        if cls in seen:
+        if cls in by_class:
             raise FeeError(f"第 {cls} 類重複了，同一類的商品或服務請合在一起算")
-        seen.add(cls)
-        classes.append({"class": cls, "fee": fee, "detail": detail})
+        by_class[cls] = {"class": cls, "fee": fee, "detail": detail}
+    classes = list(by_class.values())
     n = len(classes)
     application_fee = sum(c["fee"] for c in classes)
     efile_discount = EFILE_DISCOUNT if efile else 0

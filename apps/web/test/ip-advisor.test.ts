@@ -2,8 +2,8 @@
 // 格式、skill 清單、description 寫法、引用檔案、MCP 設定、標示、禁用詞、NOTICE、資料日期等共用規則在 business-agents.test.ts。
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
-import { BUSINESS_AGENTS_ROOT, loadDemoAgents, type DemoAgent } from '@/lib/demo';
+import { describe, expect, it } from 'vitest';
+import { BUSINESS_AGENTS_ROOT } from '@/lib/demo';
 import { skillScripts } from './skill-scripts';
 
 const SKILLS = join(BUSINESS_AGENTS_ROOT, 'ip', 'skills');
@@ -13,18 +13,17 @@ const fee = (...args: string[]) => py('trademark-filing/scripts/tm_fee.py', args
 const feeError = (...args: string[]) => pyError('trademark-filing/scripts/tm_fee.py', args);
 
 describe('智財商標顧問', () => {
-  let agent: DemoAgent;
-  beforeAll(async () => {
-    agent = (await loadDemoAgents(BUSINESS_AGENTS_ROOT)).find((a) => a.slug === 'ip')!;
-  });
+  // 只看 system prompt；格式驗證與 skill 打包在 business-agents.test.ts
+  const prompt: string = JSON.parse(readFileSync(join(BUSINESS_AGENTS_ROOT, 'ip', 'agent.json'), 'utf8')).system_prompt;
 
   it('合約條款交法務、員工條款交人資、品牌好不好聽交行銷、查對方公司交交易對象查核', () => {
-    for (const name of ['法務顧問', '人資顧問', '行銷顧問', '交易對象查核顧問']) expect(agent.input.system_prompt).toContain(name);
+    for (const name of ['法務顧問', '人資顧問', '行銷顧問', '交易對象查核顧問']) expect(prompt).toContain(name);
   });
 
   it('不下侵權或近似的確定結論', () => {
-    expect(agent.input.system_prompt).toContain('不下侵權或近似的確定結論');
-    for (const f of ['trademark-clearance/SKILL.md', 'ip-dispute-response/SKILL.md']) expect(read(f), f).toContain('不下');
+    expect(prompt).toContain('不下侵權或近似的確定結論');
+    expect(read('trademark-clearance/SKILL.md')).toContain('不下「不近似」「可以用」的結論');
+    expect(read('ip-dispute-response/SKILL.md')).toContain('不下「沒有侵權」「對方一定告不贏」「可以放心寄」的結論');
   });
 
   it('沒有即時商標查詢：請使用者到智財局商標檢索系統查，查完貼回', () => {
@@ -34,9 +33,10 @@ describe('智財商標顧問', () => {
     expect(read('trademark-clearance/SKILL.md')).toContain('貼回');
   });
 
-  it('期限用日曆日算，提醒末日遇假日順延（行政程序法第 48 條第 4 項）', () => {
-    expect(agent.input.system_prompt).toContain('遇假日順延');
-    expect(read('trademark-filing/references/filing-and-maintenance.md')).toContain('行政程序法第 48 條第 4 項');
+  it('期限用腳本算（行政程序法第 48 條），國定假日請使用者確認', () => {
+    expect(prompt).toContain('deadline.py');
+    expect(prompt).toContain('遇假日順延');
+    for (const f of ['patent-strategy/SKILL.md', 'trade-secrets/SKILL.md']) expect(read(f), f).toContain('${CLAUDE_SKILL_DIR}/../trademark-filing/scripts/deadline.py');
   });
 
   it('警告函看公平會處理原則的先行程序；正式回函交法務的 legal-letter', () => {
@@ -68,6 +68,7 @@ describe('trademark-filing：商標規費試算腳本', () => {
     const r = fee('--class', '25:12');
     expect(r).toMatchObject({ application_total: 3000, registration_fee: 2500, renewal_fee: 4000 });
     expect(r.classes).toEqual([{ class: 25, fee: 3000, detail: '第 25 類 12 個商品或服務：3,000 元' }]);
+    expect(r.source).toContain('商標規費收費標準');
   });
 
   it('超過 20 個，每多一個加 200 元', () => {
@@ -94,9 +95,39 @@ describe('trademark-filing：商標規費試算腳本', () => {
     expect(feeError('--class', '25:3', '--class', '25:4')).toContain('重複');
   });
 
-  it('附資料日期與出處', () => {
-    const r = fee('--class', '25:1');
-    expect(r.source).toContain('商標規費收費標準');
-    expect(r.data_as_of).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+});
+
+describe('trademark-filing：期限試算腳本（行政程序法第 48 條）', () => {
+  const deadline = (...args: string[]) => py('trademark-filing/scripts/deadline.py', args);
+
+  it('始日不算入，以月計算的末日是相當日的前一天：公告日 115.3.10 起 3 個月，末日 115.6.10', () => {
+    expect(deadline('--from', '2026-03-10', '--months', '3')).toMatchObject({ start: '2026-03-11', last_day: '2026-06-10', due: '2026-06-10' });
+  });
+
+  it('最後一個月沒有相當日時以月底為末日', () => {
+    expect(deadline('--from', '2026-08-30', '--months', '6').last_day).toBe('2027-02-28');
+  });
+
+  it('可用民國日期；以日計算', () => {
+    expect(deadline('--from', '1151201', '--days', '30')).toMatchObject({ start: '2026-12-02', last_day: '2026-12-31' });
+  });
+
+  it('末日是星期日延到星期一；星期六延到下星期一上午；平日不動', () => {
+    expect(deadline('--from', '2026-05-07', '--months', '1')).toMatchObject({ last_day: '2026-06-07', due: '2026-06-08' });
+    const sat = deadline('--from', '2026-05-06', '--months', '1');
+    expect(sat).toMatchObject({ last_day: '2026-06-06', due: '2026-06-08' });
+    expect(sat.due_note).toContain('上午');
+    expect(deadline('--from', '2026-05-04', '--months', '1')).toMatchObject({ last_day: '2026-06-04', due: '2026-06-04' });
+  });
+
+  it('提醒國定假日要自行確認，並附依據', () => {
+    const r = deadline('--from', '2026-03-10', '--months', '3');
+    expect(r.note).toContain('國定假日');
+    expect(r.basis).toContain('行政程序法第 48 條');
+  });
+
+  it('沒給期間或日期錯誤時拒絕', () => {
+    expect(pyError('trademark-filing/scripts/deadline.py', ['--from', '2026-03-10'])).toContain('--months');
+    expect(pyError('trademark-filing/scripts/deadline.py', ['--from', '2026-02-30', '--days', '1'])).toContain('日期');
   });
 });
