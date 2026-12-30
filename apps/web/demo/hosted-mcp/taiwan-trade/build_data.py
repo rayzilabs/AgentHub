@@ -3,15 +3,14 @@
 關務署開放資料擋海外 IP（E2B 連不到），所以要在台灣的電腦上跑：
     python build_data.py
 跑完看輸出的「已被稅則檔涵蓋的修正階段」，照 README.md「更新資料」處理，再重新部署。"""
-import csv
 import hashlib
-import io
 import json
 import os
 import sys
 from email.utils import parsedate_to_datetime
 
 import common
+from tariff import covered_by_base
 
 SOURCES = {
     "tariff": "https://opendata.customs.gov.tw/data/80871/csv.csv",
@@ -32,28 +31,30 @@ class BuildError(Exception):
 
 def _parse(name, body, min_rows):
     try:
-        rows = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
+        rows = common.csv_rows(body)
     except UnicodeDecodeError as e:
         raise BuildError(f"{name}：不是 UTF-8（{e}）") from e
     if not rows or rows[0] != HEADERS[name]:
         raise BuildError(f"{name}：欄位和預期不同，關務署可能改了格式。收到：{rows[0] if rows else '空檔'}")
-    data = [r for r in rows[1:] if any(v.strip() for v in r)]
+    data = rows[1:]
     if len(data) < min_rows:
         raise BuildError(f"{name}：筆數只有 {len(data)}（至少要 {min_rows}），可能下載不完整")
     return data
 
 
 def build(data_dir, fetch=common.fetch, min_rows=MIN_ROWS) -> dict:
-    downloaded, sources = {}, {}
+    bodies, sources = {}, {}
     for name, url in SOURCES.items():
         body, headers = fetch(url)
         data = _parse(name, body, min_rows)
         modified = headers.get("Last-Modified")
-        downloaded[name] = (body, data)
+        bodies[name] = body
+        if name == "tariff":
+            prefixes = {r[0][:8] for r in data}
         sources[name] = {
             "url": url,
             "last_modified": parsedate_to_datetime(modified).date().isoformat() if modified else None,
-            "downloaded_at": common.now_taipei().isoformat(timespec="seconds"),
+            "downloaded_at": common.taipei_iso(),
             "rows": len(data),
             "sha256": hashlib.sha256(body).hexdigest(),
         }
@@ -62,15 +63,14 @@ def build(data_dir, fetch=common.fetch, min_rows=MIN_ROWS) -> dict:
 
     with open(os.path.join(data_dir, "amendments.json"), encoding="utf-8") as f:
         amendments = json.load(f)["amendments"]
-    prefixes = {r[0][:8] for r in downloaded["tariff"][1]}
     missing = [f'{a["id"]} {i["code8"]}' for a in amendments for i in a["items"] if i["code8"] not in prefixes]
     if missing:
         raise BuildError(f"修正表的號列在新的稅則檔裡找不到（可能已改號列）：{', '.join(missing)}。先改 amendments.json")
     base = sources["tariff"]["last_modified"]
     obsolete = [f'{a["id"]} {i["code8"]} {p["from"]}' for a in amendments for i in a["items"]
-                for p in i["phases"] if p["from"] <= base]
+                for p in i["phases"] if covered_by_base(p, base)]
 
-    for name, (body, _) in downloaded.items():
+    for name, body in bodies.items():
         _write(os.path.join(data_dir, f"{name}.csv"), body)
     _write(os.path.join(data_dir, "sources.json"), (json.dumps(sources, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return {"sources": sources, "obsolete_phases": obsolete}

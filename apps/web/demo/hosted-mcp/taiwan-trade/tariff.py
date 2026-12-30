@@ -24,6 +24,19 @@ def normalize_code(code) -> str:
     return re.sub(r"[\s.\-]", "", unicodedata.normalize("NFKC", code or ""))
 
 
+def parse_code(code) -> str:
+    """正規化並檢查 11 碼號列；不合格就丟 ValueError。"""
+    normalized = normalize_code(code)
+    if not re.fullmatch(r"\d{11}", normalized):
+        raise ValueError("號列要 11 碼數字（例如 8517.13.00.00-5）；不確定時先用 search_tariff 找")
+    return normalized
+
+
+def covered_by_base(phase, base_date) -> bool:
+    """修正階段在稅則檔日期當天或之前就開始了：稅則檔已經是這個稅率，查詢時不再套用。"""
+    return phase["from"] <= base_date
+
+
 def display_code(code) -> str:
     return f"{code[:4]}.{code[4:6]}.{code[6:8]}.{code[8:10]}-{code[10:]}"
 
@@ -46,12 +59,19 @@ def _read_json(path):
         return json.load(f)
 
 
+def _read_csv(path, fields):
+    """跳過表頭，欄數不足的列略過，每格去掉前後空白，配成 dict。"""
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        reader = csv.reader(f)
+        next(reader)
+        return [dict(zip(fields, (v.strip() for v in r))) for r in reader if len(r) >= len(fields)]
+
+
 class TariffBook:
     def __init__(self, data_dir):
-        with open(os.path.join(data_dir, "tariff.csv"), encoding="utf-8-sig", newline="") as f:
-            reader = csv.reader(f)
-            next(reader)
-            self.rows = {r[0]: dict(zip(COLUMNS, (v.strip() for v in r))) for r in reader if len(r) >= len(COLUMNS)}
+        self.rows = {r["code"]: r for r in _read_csv(os.path.join(data_dir, "tariff.csv"), COLUMNS)}
+        for r in self.rows.values():
+            r["_text"] = _norm_text(r["name_zh"] + " " + r["name_en"])
         self.sources = _read_json(os.path.join(data_dir, "sources.json"))
         amend = _read_json(os.path.join(data_dir, "amendments.json"))
         self.amendments = amend["amendments"]
@@ -65,15 +85,13 @@ class TariffBook:
         for a in self.amendments:
             for item in a["items"]:
                 for p in item["phases"]:
-                    if p["from"] > self.base_date:
+                    if not covered_by_base(p, self.base_date):
                         self._phases.setdefault(item["code8"], []).append((p, a))
         for phases in self._phases.values():
             phases.sort(key=lambda pa: pa[0]["from"])
 
     def get(self, code, on: date) -> dict:
-        code = normalize_code(code)
-        if not re.fullmatch(r"\d{11}", code):
-            raise ValueError("號列要 11 碼數字（例如 8517.13.00.00-5）；不確定時先用 search_tariff 找")
+        code = parse_code(code)
         row = self.rows.get(code)
         if not row:
             raise LookupError(f"稅則檔裡沒有 {code}；請用 search_tariff 以前幾碼或品名找現行號列")
@@ -95,8 +113,7 @@ class TariffBook:
             "import_codes": row["import"].split(), "export_codes": row["export"].split(),
             "rule_codes_note": f"輸入／輸出規定代號是稅則檔（{self.base_date}）的版本；現行規定與說明用 get_trade_rules 查國際貿易署",
             "amendment": amendment,
-            "upcoming": [{"from": p["from"], "col1": p["col1"], "col2": p["col2"], "col3": p["col3"], "amendment": a["id"]}
-                         for p, a in phases if p["from"] > day],
+            "upcoming": [{**p, "amendment": a["id"]} for p, a in phases if p["from"] > day],
             "data_version": self.data_version, "verify_url": GC411_URL, "not_included": NOT_INCLUDED,
         }
 
@@ -108,7 +125,7 @@ class TariffBook:
             terms = _norm_text(query).split()
             if not terms:
                 raise ValueError("請給品名關鍵字（中文或英文）或號列的前幾碼")
-            hits = [r for r in self.rows.values() if all(t in _norm_text(r["name_zh"] + " " + r["name_en"]) for t in terms)]
+            hits = [r for r in self.rows.values() if all(t in r["_text"] for t in terms)]
         limit = max(1, min(int(limit), 100))
         return {
             "total": len(hits),

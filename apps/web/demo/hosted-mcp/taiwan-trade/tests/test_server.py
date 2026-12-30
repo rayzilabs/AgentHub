@@ -16,7 +16,8 @@ from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError  # no
 
 import server  # noqa: E402
 import trade  # noqa: E402
-from test_trade import FakeFetch, rule_files, ENTITY  # noqa: E402
+from fixtures import FakeFetch  # noqa: E402
+from test_trade import rule_files, ENTITY  # noqa: E402
 
 
 def call(name, args):

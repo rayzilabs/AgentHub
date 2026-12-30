@@ -4,6 +4,7 @@ from datetime import date
 
 import common
 import trade
+from fixtures import FakeFetch
 
 ALL_GOODS = ("﻿貨品號列,輸入輸出,實施日期,截止日期,規定代號\n"
              '85171300005,E,1120623,,"123 S01"\n'
@@ -27,17 +28,6 @@ ENTITY = ("﻿名稱name,別名alias,地址address,護照號碼IDNumber,產製�
           '"DALIAN GLOBAL UNITY SHIPPING CO., LTD.; 簡體中文：大连宁联船务有限公司","DALIAN GLOBAL UNITY SHIPPING AGENCY","Dalian China","","20261228"\n'
           '"ARMED ISLAMIC GROUP","GIA; GROUPEMENT ISLAMIQUE ARME","","","20261228"\n'
           '"SUN, Wei; 簡體中文：孙伟","","Liaoning Province China","210521198207010412","20261228"\n')
-
-
-class FakeFetch:
-    def __init__(self, files, fail=()):
-        self.files, self.fail, self.calls = files, set(fail), []
-
-    def __call__(self, url, timeout=60):
-        self.calls.append(url)
-        if url in self.fail:
-            raise common.SourceError("HTTP 500")
-        return self.files[url].encode("utf-8"), {}
 
 
 def rule_files():
@@ -99,6 +89,22 @@ class Rules(unittest.TestCase):
         r = rules.rules_for("85171300005", date(2026, 12, 29))
         self.assertEqual({x["code"] for x in r["import"]}, {"123", "602"})
         self.assertTrue(any("HTTP 500" in w for w in r["warnings"]))
+
+    def test_refresh_failure_waits_before_retrying(self):
+        fetch, clock = FakeFetch(rule_files()), Clock()
+        rules = trade.TradeRules(fetch, clock)
+        rules.rules_for("85171300005", date(2026, 12, 29))
+        clock.t += 25 * 3600
+        fetch.fail = {trade.URLS["all_goods"]}
+        rules.rules_for("85171300005", date(2026, 12, 29))
+        n = fetch.calls.count(trade.URLS["all_goods"])
+        clock.t += 60
+        r = rules.rules_for("85171300005", date(2026, 12, 29))
+        self.assertEqual(fetch.calls.count(trade.URLS["all_goods"]), n)
+        self.assertTrue(any("HTTP 500" in w for w in r["warnings"]))
+        clock.t += trade.RETRY
+        rules.rules_for("85171300005", date(2026, 12, 29))
+        self.assertEqual(fetch.calls.count(trade.URLS["all_goods"]), n + 1)
 
     def test_first_download_failure_is_source_error(self):
         with self.assertRaises(common.SourceError) as cm:

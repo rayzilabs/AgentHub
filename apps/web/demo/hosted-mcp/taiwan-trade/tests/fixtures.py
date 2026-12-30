@@ -3,6 +3,8 @@ import json
 import os
 import tempfile
 
+import common
+
 TARIFF_HEADER = '﻿"貨品分類號列","中文貨名","英文貨名","第一欄稅率","第二欄稅率","第三欄稅率","統計數量單位","統計重量單位","稽徵規定","輸入規定","輸出規定"\n'
 TARIFF_ROWS = [
     '"04090000007","天然蜜","Natural honey","35%","0% (PA,GT,NI,SV,HN,NZ,SG,BZ) 7% (SZ)","45%","","KGM",,"F01 MW0 ",""\n',
@@ -40,13 +42,27 @@ SOURCES = {
 }
 
 
-def make_data_dir(test, tariff_rows=TARIFF_ROWS, amendments=AMENDMENTS, sources=SOURCES):
+class FakeFetch:
+    """假的下載：files 是 {網址: 內容（str 或 bytes）}；fail 裡的網址回 HTTP 500；calls 記下每次下載的網址。"""
+
+    def __init__(self, files, fail=(), headers=None):
+        self.files, self.fail, self.headers, self.calls = files, set(fail), headers or {}, []
+
+    def __call__(self, url, timeout=60):
+        self.calls.append(url)
+        if url in self.fail:
+            raise common.SourceError("HTTP 500")
+        body = self.files[url]
+        return (body.encode("utf-8") if isinstance(body, str) else body), self.headers
+
+
+def make_data_dir(test, sources=SOURCES):
     tmp = tempfile.TemporaryDirectory()
     test.addCleanup(tmp.cleanup)
     files = {
-        "tariff.csv": TARIFF_HEADER + "".join(tariff_rows),
+        "tariff.csv": TARIFF_HEADER + "".join(TARIFF_ROWS),
         "rulings.csv": RULING_HEADER + "".join(RULING_ROWS),
-        "amendments.json": json.dumps(amendments, ensure_ascii=False),
+        "amendments.json": json.dumps(AMENDMENTS, ensure_ascii=False),
         "sources.json": json.dumps(sources, ensure_ascii=False),
     }
     for name, text in files.items():

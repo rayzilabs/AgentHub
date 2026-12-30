@@ -11,7 +11,7 @@
 | `explain_trade_codes(codes, direction)` | 規定代號的說明與主管機關（`import`／`export`） | 即時 |
 | `screen_export_entity(name, limit=20)` | 比對出口實體管理名單的名稱與別名（整個字詞相符才算） | 即時 |
 
-稅則類的回傳都有 `data_version`（稅則檔日期＋已套用的修正）與 `verify_url`（關港貿單一窗口 GC411）；即時類的回傳有 `data_as_of`、`queried_at`、`source_url`，更新失敗沿用舊資料時寫在 `warnings`。
+稅則類的回傳都有 `data_version`（稅則檔日期＋已套用的修正）與 `verify_url`（關港貿單一窗口 GC411）；即時類的回傳有 `data_as_of`、`queried_at`、`source_url`，更新失敗沿用舊資料時寫在 `warnings`，10 分鐘內不再重試。
 
 ## 資料來源
 

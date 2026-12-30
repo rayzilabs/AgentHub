@@ -3,15 +3,15 @@ import os
 import unittest
 from datetime import date
 
+import fixtures
 import tariff
-from fixtures import make_data_dir
 
 PACKAGE_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 
 
 class Get(unittest.TestCase):
     def setUp(self):
-        self.book = tariff.TariffBook(make_data_dir(self))
+        self.book = tariff.TariffBook(fixtures.make_data_dir(self))
 
     def test_base_row_with_rates_units_and_rule_codes(self):
         r = self.book.get("85171300005", date(2026, 12, 29))
@@ -59,7 +59,7 @@ class Amendments(unittest.TestCase):
     """修正表的階段：生效日以後才套用、選已開始的最後一階，之後的階段列在 upcoming。"""
 
     def setUp(self):
-        self.book = tariff.TariffBook(make_data_dir(self))
+        self.book = tariff.TariffBook(fixtures.make_data_dir(self))
 
     def test_before_in_force_uses_base_file(self):
         r = self.book.get("04090000007", date(2025, 7, 4))
@@ -81,9 +81,8 @@ class Amendments(unittest.TestCase):
 
     def test_phase_already_in_base_file_is_not_applied(self):
         # 稅則檔比階段新時，以稅則檔為準（檔案可能已含之後的其他修正）
-        import fixtures
         sources = {**fixtures.SOURCES, "tariff": {**fixtures.SOURCES["tariff"], "last_modified": "2026-06-01"}}
-        book = tariff.TariffBook(make_data_dir(self, sources=sources))
+        book = tariff.TariffBook(fixtures.make_data_dir(self, sources=sources))
         r = book.get("04090000007", date(2026, 12, 31))
         self.assertIsNone(r["amendment"])
         self.assertEqual(r["rates"]["col2"], "0% (PA,GT,NI,SV,HN,NZ,SG,BZ) 7% (SZ)")
@@ -92,7 +91,7 @@ class Amendments(unittest.TestCase):
 
 class Search(unittest.TestCase):
     def setUp(self):
-        self.book = tariff.TariffBook(make_data_dir(self))
+        self.book = tariff.TariffBook(fixtures.make_data_dir(self))
 
     def test_keyword_matches_chinese_or_english_name(self):
         self.assertEqual([r["code"] for r in self.book.search("保溫瓶")["results"]], ["96170010009"])

@@ -1,8 +1,7 @@
 """關務署稅則預先審核案例（data/rulings.csv）的全文搜尋。"""
-import csv
 import re
 
-from tariff import _norm_text, display_code, normalize_code
+from tariff import _norm_text, _read_csv, display_code, normalize_code
 
 FIELDS = ("reason", "code", "_h", "_s", "_c", "declared_name", "material", "use", "doc_no", "date", "tariff_name_zh", "tariff_name_en", "remark")
 SEARCHED = ("declared_name", "material", "use", "reason", "tariff_name_zh", "tariff_name_en")
@@ -10,17 +9,10 @@ SEARCHED = ("declared_name", "material", "use", "reason", "tariff_name_zh", "tar
 
 class RulingBook:
     def __init__(self, path, tariff_codes, data_date):
-        with open(path, encoding="utf-8-sig", newline="") as f:
-            reader = csv.reader(f)
-            next(reader)
-            self.rows = []
-            for r in reader:
-                if len(r) < len(FIELDS):
-                    continue
-                row = dict(zip(FIELDS, (v.strip() for v in r)))
-                row["date"] = row["date"].replace("/", "-")
-                row["_text"] = _norm_text(" ".join(row[k] for k in SEARCHED))
-                self.rows.append(row)
+        self.rows = _read_csv(path, FIELDS)
+        for row in self.rows:
+            row["date"] = row["date"].replace("/", "-")
+            row["_text"] = _norm_text(" ".join(row[k] for k in SEARCHED))
         self.rows.sort(key=lambda x: x["date"], reverse=True)
         self.tariff_codes = tariff_codes
         self.data_version = f"關務署開放資料「稅則預先審核案例」（檔案日期 {data_date}，之後的案例不在資料裡）"

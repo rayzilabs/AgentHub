@@ -1,4 +1,6 @@
-"""共用：下載（誠實標示的 User-Agent、SSL 設定、可讀的錯誤）、台灣時間。"""
+"""共用：下載（誠實標示的 User-Agent、SSL 設定、可讀的錯誤）、讀 CSV、台灣時間。"""
+import csv
+import io
 import ssl
 import urllib.error
 import urllib.request
@@ -37,3 +39,14 @@ def fetch(url, timeout=60):
 
 def now_taipei() -> datetime:
     return datetime.now(TAIPEI)
+
+
+def taipei_iso(ts=None) -> str:
+    """台灣時間的 ISO 字串（到秒）；ts 是 time.time() 的值，不給就是現在。"""
+    moment = now_taipei() if ts is None else datetime.fromtimestamp(ts, TAIPEI)
+    return moment.isoformat(timespec="seconds")
+
+
+def csv_rows(body) -> list:
+    """UTF-8（可含 BOM）的 CSV 內容 → 列（含表頭），去掉空白列。"""
+    return [r for r in csv.reader(io.StringIO(body.decode("utf-8-sig"))) if any(v.strip() for v in r)]

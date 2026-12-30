@@ -23,7 +23,7 @@ _jwks = jwt.PyJWKClient(f"{PLATFORM_URL}/.well-known/jwks.json", cache_keys=True
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 TARIFF = tariff.TariffBook(DATA)
-RULINGS = rulings.RulingBook(os.path.join(DATA, "rulings.csv"), set(TARIFF.rows), TARIFF.sources["rulings"]["last_modified"])
+RULINGS = rulings.RulingBook(os.path.join(DATA, "rulings.csv"), TARIFF.rows, TARIFF.sources["rulings"]["last_modified"])
 RULES = trade.TradeRules()
 ENTITIES = trade.EntityList()
 
