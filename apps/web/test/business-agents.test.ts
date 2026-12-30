@@ -220,6 +220,22 @@ const AGENTS: Record<string, AgentSpec> = {
     // 越南、美國、歐盟、墨西哥的關務制度（來源 skill 的殘留）
     bannedPattern: /Hải quan|VNACCS|\bCBP\b|\bHTSUS?\b|USMCA|\bEORI\b|Section 301|\bISF\b|TIGIE|pedimento|\bIVA\b|\bVAT\b|kv:/,
   },
+  'real-estate': {
+    skills: [
+      'buying-process', 'holding-tax', 'mortgage-budget', 'presale-homes', 'price-lookup',
+      'realestate-setup', 'renting', 'transaction-tax',
+    ],
+    mcpServers: [{ name: 'taiwan-law', transport: 'remote', hosted: true, required_secrets: [] }],
+    toolNames: ['taiwan_law__search_taiwan_laws', 'taiwan_law__search_taiwan_judgments'],
+    playbook: 'realestate-profile',
+    noticeMentions: [
+      'soreavis/property-deep-dive', 'tahodev/baodao-skill', 'wenchiehlee/skills', 'jackychenlu/tw-life-api-toolbox',
+      'clawic/skills', 'zubair-trabzada/ai-realestate-claude', 'MIT', 'hermes-hq/hodios-dist', 'CC0', '政府資料開放授權條款',
+    ],
+    descriptionPattern: /時用|用：/,
+    // 美國不動產制度（產權保險、第三方價金託管、房屋檢驗、社區管理費組織、房貸保險、多重上市系統）
+    bannedPattern: /\bescrow\b|title insurance|\bHOA\b|\bPMI\b|\bMLS\b|Zillow|Redfin|closing costs|home inspection/i,
+  },
   marketing: {
     skills: [
       'campaign-plan', 'copywriting', 'customer-competitor-research', 'line-official-account',
