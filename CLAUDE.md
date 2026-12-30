@@ -56,7 +56,7 @@ apps/web/                Next.js 16（App Router），部署到 Vercel，root di
   lib/schemas.ts         zod 表單 / API 驗證（template、MCP 設定）
   components/workspace/  對話、派工卡片、討論畫面
   demo/agents/           Demo 三位金融顧問（agent.json + skills/）
-  demo/business-agents/  只上架到市集的非金融顧問（不租進 Demo 專案）
+  demo/business-agents/  只上架到市集、不租進 Demo 專案的顧問（大多是企業營運，也有債券這類金融顧問）
   demo/hosted-mcp/       上架腳本部署的平台代管 MCP 套件（依 MCP 名稱，可多位顧問共用）
   scripts/               seed-demo、seed-business-agents、taiwan-law-data、smoke、redeploy-runtime、move-host、e2b-templates、probe-*
 packages/runtime/        agent runtime，esbuild 打包成單一 dist/main.js

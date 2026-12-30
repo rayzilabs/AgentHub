@@ -3,13 +3,16 @@ import path, { posix } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BUSINESS_AGENTS_ROOT, loadDemoAgents, type DemoAgent } from '@/lib/demo';
+import type { DomainId } from '@/lib/domains';
 import { parseSkillsZip } from '@/lib/skills-zip';
 
 /**
- * 非金融顧問（demo/business-agents/<slug>/）的共用規則。新增顧問時在這裡加一筆設定，
+ * 只上架到市集的顧問（demo/business-agents/<slug>/）的共用規則。新增顧問時在這裡加一筆設定，
  * 沒有設定的資料夾會讓測試失敗，避免漏測。
  */
 type AgentSpec = {
+  /** 市集大類，預設企業營運；債券這類金融顧問也放這裡，因為 demo/agents 會被租進 Demo 專案 */
+  domain?: DomainId;
   skills: string[];
   /** agent.json 的 mcp_servers（含 schema 預設值） */
   mcpServers: unknown[];
@@ -39,6 +42,24 @@ const US_RESIDUE = ['FTC', 'CAN-SPAM', 'GDPR', 'CCPA', 'FLSA', 'at-will', '401(k
 const DOLLAR_AMOUNT = /\$\s?\d/;
 
 const AGENTS: Record<string, AgentSpec> = {
+  bond: {
+    domain: 'finance',
+    skills: [
+      'bond-etf-vs-direct', 'bond-setup', 'bond-types', 'credit-spread', 'duration-sensitivity',
+      'us-tw-linkage', 'yield-curve', 'yield-price-calc',
+    ],
+    mcpServers: [{ name: 'taiwan-law', transport: 'remote', hosted: true, required_secrets: [] }],
+    toolNames: ['taiwan_law__search_taiwan_laws', 'taiwan_law__search_taiwan_regulations'],
+    playbook: 'bond-playbook',
+    extraDisclaimer: '不推薦個別債券或基金，也不判斷進出場時機',
+    noticeMentions: [
+      'joselillotrax-cell/fixed-income-mcp', 'JoelLewis/finance_skills', 'howard-lynn-ye/Fin-RSI', 'HKUDS/Vibe-Trading', 'MIT',
+      'TauricResearch/Trading-R1', 'anthropics/financial-services', 'Apache License 2.0',
+    ],
+    descriptionPattern: /時用|用：/,
+    // 美國公債與美國市場制度（台灣沒有的抗通膨公債、美國券號、美國評等機構的等級寫法、美國券商與報價系統）
+    bannedPattern: /TIPS|CUSIP|Bloomberg|\bLSEG\b|Moody|S&P|municipal|30\/360/i,
+  },
   accounting: {
     skills: [
       'accounting-setup', 'bookkeeping-vouchers', 'business-tax', 'corporate-income-tax',
@@ -159,19 +180,23 @@ describe('business-agents 資料夾都有測試設定', () => {
   });
 });
 
+// 所有顧問只讀一次：每次都會打包 skill 並讀代管 MCP 套件（taiwan-law 約 36 MB），每個 describe 各讀一次會在完整測試時逾時
+let loaded: Promise<DemoAgent[]> | undefined;
+const loadAll = () => (loaded ??= loadDemoAgents(BUSINESS_AGENTS_ROOT));
+
 describe.each(Object.entries(AGENTS))('%s', (slug, spec) => {
   let agent: DemoAgent;
   let files: { file: string; text: string }[];
   beforeAll(async () => {
-    const found = (await loadDemoAgents(BUSINESS_AGENTS_ROOT)).find((a) => a.slug === slug);
+    const found = (await loadAll()).find((a) => a.slug === slug);
     if (!found) throw new Error(`找不到 demo/business-agents/${slug}`);
     agent = found;
     files = Object.entries(unzipSync(agent.skillsZip)).map(([file, bytes]) => ({ file, text: strFromU8(bytes) }));
-  });
+  }, 60_000);
 
   // 格式由 loadDemoAgents 讀檔時的 TemplateInputSchema 驗證
-  it('大類是企業營運', () => {
-    expect(agent.input.domain).toBe('business');
+  it('大類符合設定（預設企業營運）', () => {
+    expect(agent.input.domain).toBe(spec.domain ?? 'business');
   });
 
   it('兩句標示都在', () => {
