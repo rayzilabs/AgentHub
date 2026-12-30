@@ -184,17 +184,17 @@ const AGENTS: Record<string, AgentSpec> = {
     playbook: 'privacy-playbook',
     noticeMentions: [
       'anthropics/claude-for-legal', 'anthropics/knowledge-work-plugins', 'google/vsaq', 'Apache License 2.0',
-      'better-isms/grcskills', 'goul4rt/lgpd-skills', 'mhfed/vn-law-check', 'MIT',
+      'better-isms/grcskills', 'goul4rt/lgpd-skills', 'mhfed/vn-law-check', 'kgelster/ecom-cookie-audit',
+      'Sushegaad/Claude-Skills-Governance-Risk-and-Compliance', 'MIT',
     ],
-    // 說明「台灣沒有 cookie 專法，不要照抄 GDPR 的同意橫幅」時會點名
-    allowedTerms: { 'website-privacy/SKILL.md': ['GDPR'] },
     undatedReferences: [
       'data-subject-requests/references/reply-templates.md',
       'incident-response/references/notice-templates.md',
       'website-privacy/references/privacy-policy-template.md',
     ],
     descriptionPattern: /時用|用：/,
-    // 外國個資與資安制度（巴西、歐盟、英國、美國醫療、歐盟資安指令、美國稽核報告）
+    // 外國個資與資安制度（巴西、歐盟、英國、美國醫療、歐盟資安指令、美國稽核報告）。
+    // 刻意區分大小寫：NOTICE.md 的來源 repo 名稱 goul4rt/lgpd-skills 是小寫，不應被擋
     bannedPattern: /LGPD|ANPD|\bDPO\b|CNIL|\bICO\b|HIPAA|NIS ?2|\bDORA\b|SOC ?2|Standard Contractual/,
   },
   marketing: {
