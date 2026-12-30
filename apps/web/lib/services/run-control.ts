@@ -1,6 +1,5 @@
 import { env } from '@/lib/env';
-import { hostFor, loadProjectMachine } from '@/lib/hosts';
-import { E2B_TIMEOUT_MS } from '@/lib/hosts/e2b';
+import { hostFor, keepAlive, loadProjectMachine } from '@/lib/hosts';
 import type { HostName, Liveness, RuntimeHost } from '@/lib/hosts/types';
 import { HttpError } from '@/lib/http';
 import { signProjectToken } from '@/lib/platform-tokens';
@@ -41,8 +40,7 @@ async function runtimeGone(db: Db, projectId: string): Promise<never> {
 /**
  * 把一輪對話交給 runtime：附上專案通行證（呼叫模型代理與創作者 MCP，沒有它對話一定失敗）
  * 與 runtime 帳號的資料庫通行證（權限由 RLS 限定在這個專案）。
- * 連不上時問執行環境：機器不見就回 410；E2B 機器還在（例如冷開機後 runtime 沒在跑）就重啟服務一次再轉送。
- * Sprite 由它自己的服務管理員重啟，不在這裡處理。
+ * 連不上時問執行環境：機器不見就回 410；機器還在（例如冷開機後 runtime 沒在跑）而服務不會自己起來，就重啟一次再轉送。
  */
 export async function forwardToRuntime(
   db: Db,
@@ -59,16 +57,8 @@ export async function forwardToRuntime(
   if (!m) throw new HttpError(409, 'agent 環境還在準備中，請稍候再送出');
   const host = hosts(m.host);
 
-  if (m.host === 'e2b') {
-    // E2B 的逾時不看流量：先延長，避免剛叫醒、runtime 第一次 keepalive 前就被暫停
-    let live: Liveness | undefined;
-    try {
-      live = await host.extend(m, E2B_TIMEOUT_MS.project);
-    } catch (e) {
-      console.warn('[forward] 延長沙盒存活失敗，照樣轉送', projectId, e);
-    }
-    if (live === 'gone') return runtimeGone(db, projectId);
-  }
+  // 先延長，避免剛叫醒、runtime 第一次 keepalive 前就被暫停
+  if ((await keepAlive(host, m, 'project')) === 'gone') return runtimeGone(db, projectId);
 
   const opts = { projectToken: signProjectToken(projectId, secret), dbToken };
   try {
@@ -77,7 +67,7 @@ export async function forwardToRuntime(
     if (!(e instanceof HttpError) || e.status !== 502) throw e;
     const live = await host.status(m).catch(() => undefined);
     if (live === 'gone') return runtimeGone(db, projectId);
-    if (m.host !== 'e2b' || live !== 'running') throw e;
+    if (host.restartsServicesItself || live !== 'running') throw e;
     try {
       await restartRuntime(host, m, projectId);
     } catch (restartError) {
@@ -156,13 +146,13 @@ export async function deleteQueued(db: Db, userId: string, threadId: string, id:
   if (data.length === 0) throw new HttpError(409, ALREADY_READ);
 }
 
-/** runtime 對話中定期呼叫：E2B 專案延長沙盒 5 分鐘，Sprite 專案（靠 Tasks API）不做事 */
+/** runtime 對話中定期呼叫（目前只有 E2B 的 runtime 會呼叫；Sprite 靠 Tasks API） */
 export async function extendForKeepalive(
   db: Db,
   projectId: string,
   hosts: (n: HostName) => RuntimeHost = hostFor,
 ): Promise<{ ok: true; state?: Liveness }> {
   const m = await loadProjectMachine(db, projectId);
-  if (!m || m.host !== 'e2b') return { ok: true };
-  return { ok: true, state: await hosts(m.host).extend(m, E2B_TIMEOUT_MS.project) };
+  if (!m) return { ok: true };
+  return { ok: true, state: await keepAlive(hosts(m.host), m, 'project') };
 }

@@ -139,6 +139,9 @@ chown root:root ${tmp} && chmod 755 ${tmp} && if cmp -s ${tmp} ${SVC_PATH}; then
 
   return {
     name: 'e2b',
+    restartsServicesItself: false,
+    // 範本已裝好語言工具與 numpy、pandas
+    runtimeSetup: [],
 
     async create(claim, kind) {
       const sbx = await sdk.create(E2B_TEMPLATES[kind], {

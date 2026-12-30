@@ -27,6 +27,14 @@ function pagerDone(p: { hasNext: boolean }) { p.hasNext = false; }
 
 beforeEach(() => { process.env.E2B_API_KEY = 'test-e2b-key'; });
 
+describe('能力與額外佈建', () => {
+  it('暫停再叫醒後服務不會自己起來，要平台重啟；範本已裝好語言工具，佈建不用額外步驟', () => {
+    const { host } = setup();
+    expect(host.restartsServicesItself).toBe(false);
+    expect(host.runtimeSetup).toEqual([]);
+  });
+});
+
 describe('create', () => {
   it('以範本、暫停／自動叫醒、私有網路與 metadata 建立，回傳機器', async () => {
     const { sdk, host } = setup();

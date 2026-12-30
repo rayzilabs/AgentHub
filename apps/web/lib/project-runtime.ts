@@ -114,7 +114,7 @@ export function runtimeEnvFile(vars: Record<string, string>): string {
  * 建立沙盒帳號與工作區（可重複執行），以 runtime 帳號透過 sudo 執行。
  * 工作區由 runtime 帳號擁有、workspace 群組可寫；agent 只靠群組權限進入，沒有 sudo，進不了 runtime 目錄。
  */
-export function sandboxSetupScript(base: string, host: HostName): string {
+export function sandboxSetupScript(base: string, extra: readonly string[] = []): string {
   const q = (p: string) => `'${p}'`;
   return [
     'set -euo pipefail',
@@ -138,26 +138,7 @@ export function sandboxSetupScript(base: string, host: HostName): string {
     `printf '%s' ${shellQuote(RUNTIME_SUPERVISOR_SCRIPT)} | sudo tee ${RUNTIME_SUPERVISOR} >/dev/null`,
     `sudo chown root:root ${SANDBOX_WRAPPER} ${SANDBOX_ADDUSER} ${RUNTIME_SUPERVISOR}`,
     `sudo chmod 755 ${SANDBOX_WRAPPER} ${SANDBOX_ADDUSER} ${RUNTIME_SUPERVISOR}`,
-    // 以下只在 Sprite：E2B 範本已裝好語言工具與 numpy、pandas，也沒有 /.sprite/bin 的包裝腳本
-    ...(host === 'sprite' ? [
-      // /.sprite/bin 的語言包裝腳本（python3、node、go、java…）第一次執行時，會把各自的 export 行寫進 runtime 帳號的
-      // /etc/profile.d/languages_env；沙盒帳號寫不進去，於是每種語言在沙盒裡都會失敗（2026-10-30 正式站 75% 的對話撞到）。
-      // 由 runtime 帳號先替所有包裝腳本補齊（讀出它們會寫的那行，不執行語言工具本身）；補不了只警告
-      'LANG_ENV=/etc/profile.d/languages_env; { [ -f "$LANG_ENV" ] || sudo install -m 644 -o "$(id -un)" /dev/null "$LANG_ENV"; '
-        + 'grep -h \'>> "$LANG_ENV"\' /.sprite/bin/* 2>/dev/null | sed -n \'s/^ *echo .\\(export [A-Za-z_]*=.*\\). >> "\\$LANG_ENV"$/\\1/p\' | sort -u | '
-        + 'while IFS= read -r line; do grep -q "^${line%%=*}=" "$LANG_ENV" || echo "$line" >> "$LANG_ENV"; done; } || echo "[setup] 補齊 languages_env 失敗" >&2',
-      // 包裝腳本也把自己的路徑（"$PYENV_ROOT/shims" 這類）寫進 languages_paths；寫不進去只印 Permission denied，
-      // 但每次執行都會混進顧問看到的輸出。以剛補齊的 languages_env 展開後補上；變數沒定義、展開不完整的跳過
-      'LANG_PATHS=/etc/profile.d/languages_paths; { [ -f "$LANG_PATHS" ] || sudo install -m 644 -o "$(id -un)" /dev/null "$LANG_PATHS"; '
-        + '( set +u; . "$LANG_ENV"; grep -h \'>> "$LANG_PATHS"\' /.sprite/bin/* 2>/dev/null | sed -n \'s/^ *echo "\\([^"]*\\)" >> "\\$LANG_PATHS".*$/\\1/p\' | sort -u | '
-        + 'while IFS= read -r p; do eval "d=\\"$p\\""; case "$d" in /?*/*) ;; *) continue ;; esac; grep -qxF "$d" "$LANG_PATHS" || echo "$d" >> "$LANG_PATHS"; done ); } '
-        + '|| echo "[setup] 補齊 languages_paths 失敗" >&2',
-      // 顧問最常用的計算套件先裝進 pyenv 的 Python，
-      // 不必每次自己建 venv 安裝；裝不起來（例如暫時連不上 PyPI）只警告，顧問仍可自行安裝
-      // set -euo pipefail 下沒有 pyenv 時 ls 會失敗，|| true 讓這一步不會中止整個佈建
-      'py=$(ls -d /.sprite/languages/python/pyenv/versions/*/bin 2>/dev/null | sort -V | tail -1 || true); '
-        + 'if [ -n "$py" ]; then sudo "$py/pip" install --quiet --disable-pip-version-check numpy pandas || echo "[setup] 預先安裝 numpy、pandas 失敗" >&2; fi',
-    ] : []),
+    ...extra,
     // .env 可能由檔案 API 以別的帳號寫入，先改回 runtime 帳號再收緊
     `sudo chown "$(id -un)" ${q(`${base}/.env`)}`,
     `chmod 600 ${q(`${base}/.env`)}`,
@@ -195,7 +176,7 @@ export async function installRuntime(db: Db, host: RuntimeHost, m: Machine, proj
     // runtime 依它決定防休眠找 Sprite Tasks API 還是平台的 keepalive
     RUNTIME_HOST: m.host,
   }));
-  await host.exec(m, sandboxSetupScript(base, m.host), { timeoutMs: PROVISION_EXEC_TIMEOUT_MS });
+  await host.exec(m, sandboxSetupScript(base, host.runtimeSetup), { timeoutMs: PROVISION_EXEC_TIMEOUT_MS });
   await startRuntimeService(host, m, base);
   return base;
 }
@@ -266,8 +247,8 @@ export async function provisionProject(db: Db, projectId: string, hosts: (n: Hos
     const { data: row, error } = await db.from('projects').select('host, sprite_name, sprite_url, host_token').eq('id', projectId).single();
     if (error) throw error;
     const host = hosts(row.host as HostName);
-    // E2B 重建後名稱、網址、通行證都會換，舊沙盒還在（含暫停）就沿用；Sprite 以固定名稱取得或建立
-    const existing = row.host === 'e2b' ? projectMachine(row) : null;
+    // 舊機器還在（含暫停）就沿用：E2B 重建後名稱、網址、通行證都會換
+    const existing = projectMachine(row);
     await bringUpProject(db, host, projectId, {
       existing: existing && (await host.status(existing)) !== 'gone' ? existing : null,
       // 建好就寫回：之後的步驟失敗時，刪除專案或重新建立都找得到這台
@@ -281,14 +262,11 @@ export async function provisionProject(db: Db, projectId: string, hosts: (n: Hos
 }
 
 /**
- * 刪除專案的機器；已不在算成功。E2B 一律依 claim（spriteName）刪掉同名的全部沙盒，
- * 連並行佈建或寫回前失敗留下、沒記在資料列上的也清掉。Sprite 的名稱就是 claim，沒有機器時同樣用它。
+ * 刪除專案在 host 上的機器；已不在算成功。依 claim（spriteName）交給執行環境刪：
+ * E2B 刪掉同 claim 的全部沙盒（連並行佈建或寫回前失敗留下、沒記在資料列上的也清掉），Sprite 的名稱就是 claim。
  */
-export async function destroyProjectMachine(
-  m: Machine | null, projectId: string, host: HostName | undefined = m?.host, hosts: (n: HostName) => RuntimeHost = hostFor,
-): Promise<void> {
-  if (!host) throw new Error('刪除機器需要指定執行環境');
-  await hosts(host).destroy(host === 'sprite' && m ? m.name : spriteName(projectId), 'agenthub-');
+export async function destroyProjectMachine(host: HostName, projectId: string, hosts: (n: HostName) => RuntimeHost = hostFor): Promise<void> {
+  await hosts(host).destroy(spriteName(projectId), 'agenthub-');
 }
 
 export async function forwardChat(

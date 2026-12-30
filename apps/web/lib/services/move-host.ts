@@ -91,15 +91,15 @@ export async function moveProject(
     }).eq('id', projectId);
     if (swapError) throw swapError;
   } catch (e) {
-    // E2B 依 claim 刪掉這個專案在目標的全部沙盒（含建立到一半的）；Sprite 的名稱就是 claim
-    await bestEffortDestroy('刪除新機器', to, spriteName(projectId), () => destroyProjectMachine(null, projectId, to, hosts));
+    // 依 claim 刪掉這個專案在目標的機器（E2B 含建立到一半的）
+    await bestEffortDestroy('刪除新機器', to, spriteName(projectId), () => destroyProjectMachine(to, projectId, hosts));
     await restoreOrWarn();
     throw e;
   }
 
   if (!sameHost) {
     await bestEffortDestroy('刪除舊機器', original.host, original.sprite_name ?? spriteName(projectId),
-      () => destroyProjectMachine(current, projectId, original.host, hosts));
+      () => destroyProjectMachine(original.host, projectId, hosts));
   } else if (current && current.name !== m.name) {
     // 同一家：依名稱只刪舊的那台（E2B 依 claim 刪會連新沙盒一起刪；Sprite 名稱固定，新舊同名就不刪）
     await bestEffortDestroy('刪除舊機器', to, current.name, () => hosts(to).destroy(current.name, 'agenthub-'));

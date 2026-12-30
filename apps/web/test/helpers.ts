@@ -92,6 +92,8 @@ export function serviceHostedClient(db: Db, userId: string, ops: HostedOps): Hos
 export function fakeRuntimeHost(name: HostName = 'e2b', created?: Machine) {
   return {
     name,
+    restartsServicesItself: name === 'sprite',
+    runtimeSetup: [] as readonly string[],
     create: vi.fn(async (): Promise<Machine> => created ?? { host: name, name: 'sbx-new', url: 'https://new.example', token: 'new-tok' }),
     destroy: vi.fn(async () => {}),
     exec: vi.fn(async (_m: Machine, script: string, _opts?: { timeoutMs?: number }): Promise<string> => (script.startsWith('printf %s "$HOME"') ? '/home/user\n' : '')),

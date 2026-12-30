@@ -138,3 +138,43 @@ describe('createSpriteHost', () => {
     expect(m).toEqual({ host: 'sprite', name: 'agenthub-p1', url: 'https://x.example', token: null });
   });
 });
+
+describe('Sprite 專屬的佈建與能力', () => {
+  const setup = createSpriteHost().runtimeSetup.join('\n');
+  const setupLine = (part: string) => createSpriteHost().runtimeSetup.find((l) => l.includes(part));
+
+  it('服務由 Sprite 自己的服務管理員重啟，平台不用代勞', () => {
+    expect(createSpriteHost().restartsServicesItself).toBe(true);
+  });
+
+  it('以 runtime 帳號替所有語言補齊 /etc/profile.d/languages_env（沙盒帳號寫不進去，包裝腳本會失敗）；補不了只警告', () => {
+    const line = setupLine('/etc/profile.d/languages_env');
+    expect(line).toBeDefined();
+    // 從 /.sprite/bin 的包裝腳本讀出它們會寫的 export 行，依變數名稱判斷缺哪幾行
+    expect(line).toContain('/.sprite/bin/*');
+    expect(line).toContain('>> "$LANG_ENV"');
+    expect(line).toContain('grep -q "^${line%%=*}="');
+    expect(line).toMatch(/\|\| echo "\[setup\]/);
+    // 在預裝 numpy、pandas 之前
+    expect(setup.indexOf('languages_env')).toBeLessThan(setup.indexOf('numpy pandas'));
+  });
+
+  it('也補齊 /etc/profile.d/languages_paths（包裝腳本寫不進去會在每次執行時印 Permission denied）；補不了只警告', () => {
+    const line = setupLine('/etc/profile.d/languages_paths');
+    expect(line).toBeDefined();
+    // 路徑寫成 "$PYENV_ROOT/shims" 這種形式，用剛補齊的 languages_env 展開；展開不出來的（變數沒定義）跳過
+    expect(line).toContain('. "$LANG_ENV"');
+    expect(line).toContain('>> "$LANG_PATHS"');
+    expect(line).toContain('grep -qxF "$d" "$LANG_PATHS"');
+    expect(line).toMatch(/\|\| echo "\[setup\]/);
+    expect(setup.indexOf('LANG_ENV=/etc/profile.d/languages_env')).toBeLessThan(setup.indexOf('/etc/profile.d/languages_paths'));
+  });
+
+  it('預先把 numpy、pandas 裝進 pyenv 的 Python；裝不起來只警告，不讓佈建失敗', () => {
+    const line = setupLine('numpy pandas');
+    expect(line).toBeDefined();
+    expect(line).toContain('/.sprite/languages/python/pyenv/versions/');
+    expect(line).toContain('sort -V | tail -1');
+    expect(line).toMatch(/sudo "\$py\/pip" install .*numpy pandas \|\| echo /);
+  });
+});

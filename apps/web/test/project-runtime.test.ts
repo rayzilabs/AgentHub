@@ -104,14 +104,15 @@ describe('installRuntime', () => {
 
   it('依序：讀家目錄 → 下載 → 以絕對路徑寫 .env → 佈建腳本（給足時間）→ 啟動服務', async () => {
     stubEnv();
-    const host = fakeRuntimeHost('sprite');
+    const host = { ...fakeRuntimeHost('sprite'), runtimeSetup: ['echo 只有這家要做的事'] };
     host.exec.mockImplementation(async (_m, script) => (script.startsWith('printf') ? '/home/sprite\n' : ''));
 
     expect(await installRuntime(signedUrlDb, host, spriteMachine, 'p1')).toBe('/home/sprite/agenthub');
     const scripts = host.exec.mock.calls.map((c) => c[1]);
     expect(scripts[0]).toBe('printf %s "$HOME"');
     expect(scripts[1]).toBe("mkdir -p '/home/sprite/agenthub' && curl -fsSL 'https://signed' -o '/home/sprite/agenthub/main.js'");
-    expect(scripts[2]).toBe(sandboxSetupScript('/home/sprite/agenthub', 'sprite'));
+    // 佈建腳本帶上執行環境自己的額外步驟
+    expect(scripts[2]).toBe(sandboxSetupScript('/home/sprite/agenthub', ['echo 只有這家要做的事']));
     // 下載與佈建腳本可能超過 E2B SDK 預設的 60 秒
     for (const c of host.exec.mock.calls.slice(1)) expect(c[2]).toEqual({ timeoutMs: 600_000 });
     expect(host.writeFile).toHaveBeenCalledWith(spriteMachine, '/home/sprite/agenthub/.env', expect.any(String));
@@ -137,7 +138,7 @@ describe('installRuntime', () => {
     expect(await installRuntime(signedUrlDb, e2b, e2bMachine, 'p1')).toBe('/home/user/agenthub');
     expect(e2b.writeFile.mock.calls[0][1]).toBe('/home/user/agenthub/.env');
     expect(e2b.writeFile.mock.calls[0][2]).toContain('RUNTIME_HOST="e2b"');
-    expect(e2b.exec.mock.calls[2][1]).toBe(sandboxSetupScript('/home/user/agenthub', 'e2b'));
+    expect(e2b.exec.mock.calls[2][1]).toBe(sandboxSetupScript('/home/user/agenthub'));
 
     const sprite = fakeRuntimeHost('sprite');
     await installRuntime(signedUrlDb, sprite, spriteMachine, 'p1');
@@ -195,18 +196,17 @@ describe('destroyProjectMachine', () => {
     const pager = { hasNext: true, nextItems: vi.fn(async () => { pager.hasNext = false; return items; }) };
     const sdk = { kill: vi.fn().mockResolvedValue(true), list: vi.fn(() => pager), getInfo: vi.fn(), setTimeout: vi.fn(), create: vi.fn(), connect: vi.fn() };
 
-    await destroyProjectMachine(e2bMachine, 'p1', 'e2b', () => createE2bHost(sdk as never));
+    await destroyProjectMachine('e2b', 'p1', () => createE2bHost(sdk as never));
 
     expect(sdk.list).toHaveBeenCalledWith(expect.objectContaining({ query: { metadata: { app: 'agenthub', claim } } }));
     expect(sdk.kill.mock.calls.map((c) => c[0])).toEqual(['sbx-1', 'sbx-orphan']);
     vi.unstubAllEnvs();
   });
 
-  it('Sprite：刪資料列上的名稱；沒有機器時用固定名稱', async () => {
+  it('一律交給執行環境依固定名稱（claim）刪除，呼叫端不分家', async () => {
     const host = fakeRuntimeHost('sprite');
-    await destroyProjectMachine(spriteMachine, 'p1', 'sprite', () => host);
-    await destroyProjectMachine(null, 'p2', 'sprite', () => host);
-    expect(host.destroy.mock.calls).toEqual([['agenthub-p1', 'agenthub-'], ['agenthub-p2', 'agenthub-']]);
+    await destroyProjectMachine('sprite', 'p1', () => host);
+    expect(host.destroy.mock.calls).toEqual([['agenthub-p1', 'agenthub-']]);
   });
 });
 
@@ -267,7 +267,19 @@ describe('provisionProject', () => {
     expect(await loadProjectMachine(db, id)).toEqual(half);
   });
 
-  it('Sprite 專案以固定名稱建立（已存在就沿用），不查舊機器狀態', async () => {
+  it('Sprite 專案的舊機器還在時同樣沿用，不再建立', async () => {
+    const id = await projectOn('sprite', { sprite_name: 'agenthub-x', sprite_url: 'https://s.example' });
+    const host = fakeRuntimeHost('sprite');
+    stubHealth(id);
+
+    await provisionProject(db, id, () => host);
+
+    expect(host.status).toHaveBeenCalledWith({ host: 'sprite', name: 'agenthub-x', url: 'https://s.example', token: null });
+    expect(host.create).not.toHaveBeenCalled();
+    expect((await projectRow(id)).sprite_status).toBe('ready');
+  });
+
+  it('Sprite 專案沒有機器時以固定名稱建立', async () => {
     const id = await projectOn('sprite');
     const host = fakeRuntimeHost('sprite', { host: 'sprite', name: spriteName(id), url: 'https://s.example', token: null });
     stubHealth(id);
@@ -282,7 +294,7 @@ describe('provisionProject', () => {
 
 describe('sandboxSetupScript', () => {
   it('建立沒有 sudo 的 agent 帳號與工作區，收緊 runtime 目錄', () => {
-    const s = sandboxSetupScript('/home/sprite/agenthub', 'sprite');
+    const s = sandboxSetupScript('/home/sprite/agenthub');
     expect(s.startsWith('set -euo pipefail')).toBe(true);
     expect(s).toContain('useradd --create-home --shell /bin/bash agent');
     expect(s).not.toMatch(/usermod -aG sudo/);
@@ -338,7 +350,7 @@ describe('sandboxSetupScript', () => {
   });
 
   it('安裝 runtime 的看守腳本（只有 root 能改）', () => {
-    const s = sandboxSetupScript('/home/sprite/agenthub', 'sprite');
+    const s = sandboxSetupScript('/home/sprite/agenthub');
     expect(s).toContain(`printf '%s' ${shellQuote(RUNTIME_SUPERVISOR_SCRIPT)} | sudo tee /usr/local/bin/agenthub-runtime >/dev/null`);
     expect(s).toContain('sudo chown root:root /usr/local/bin/agenthub-sandbox /usr/local/bin/agenthub-sandbox-adduser /usr/local/bin/agenthub-runtime');
     expect(s).toContain('sudo chmod 755 /usr/local/bin/agenthub-sandbox /usr/local/bin/agenthub-sandbox-adduser /usr/local/bin/agenthub-runtime');
@@ -385,57 +397,21 @@ describe('SANDBOX_ADDUSER_SCRIPT', () => {
     expect(SANDBOX_ADDUSER_SCRIPT).toContain('/usr/bin/chown "$owner:$user" "$dir" "$skills"');
     expect(SANDBOX_ADDUSER_SCRIPT).toContain('/usr/bin/chmod 2750 "$skills"');
     expect(SANDBOX_ADDUSER_SCRIPT).not.toMatch(/-R |find /);
-    expect(sandboxSetupScript('/home/sprite/agenthub', 'sprite')).toContain('sudo chmod 0711 /workspace/agents /workspace/skills');
+    expect(sandboxSetupScript('/home/sprite/agenthub')).toContain('sudo chmod 0711 /workspace/agents /workspace/skills');
   });
 
-  it('以 runtime 帳號替所有語言補齊 /etc/profile.d/languages_env（沙盒帳號寫不進去，包裝腳本會失敗）；補不了只警告', () => {
-    const s = sandboxSetupScript('/home/sprite/agenthub', 'sprite');
-    const line = s.split('\n').find((l) => l.includes('/etc/profile.d/languages_env'));
-    expect(line).toBeDefined();
-    // 從 /.sprite/bin 的包裝腳本讀出它們會寫的 export 行，依變數名稱判斷缺哪幾行
-    expect(line).toContain('/.sprite/bin/*');
-    expect(line).toContain('>> "$LANG_ENV"');
-    expect(line).toContain('grep -q "^${line%%=*}="');
-    expect(line).toMatch(/\|\| echo "\[setup\]/);
-    // 在預裝 numpy、pandas 之前
-    expect(s.indexOf('languages_env')).toBeLessThan(s.indexOf('numpy pandas'));
-  });
-
-  it('也補齊 /etc/profile.d/languages_paths（包裝腳本寫不進去會在每次執行時印 Permission denied）；補不了只警告', () => {
-    const s = sandboxSetupScript('/home/sprite/agenthub', 'sprite');
-    const line = s.split('\n').find((l) => l.includes('/etc/profile.d/languages_paths'));
-    expect(line).toBeDefined();
-    // 路徑寫成 "$PYENV_ROOT/shims" 這種形式，用剛補齊的 languages_env 展開；展開不出來的（變數沒定義）跳過
-    expect(line).toContain('. "$LANG_ENV"');
-    expect(line).toContain('>> "$LANG_PATHS"');
-    expect(line).toContain('grep -qxF "$d" "$LANG_PATHS"');
-    expect(line).toMatch(/\|\| echo "\[setup\]/);
-    expect(s.indexOf('LANG_ENV=/etc/profile.d/languages_env')).toBeLessThan(s.indexOf('/etc/profile.d/languages_paths'));
-  });
-
-  it('預先把 numpy、pandas 裝進 pyenv 的 Python；裝不起來只警告，不讓佈建失敗', () => {
-    const s = sandboxSetupScript('/home/sprite/agenthub', 'sprite');
-    const line = s.split('\n').find((l) => l.includes('numpy pandas'));
-    expect(line).toBeDefined();
-    expect(line).toContain('/.sprite/languages/python/pyenv/versions/');
-    expect(line).toContain('sort -V | tail -1');
-    expect(line).toMatch(/sudo "\$py\/pip" install .*numpy pandas \|\| echo /);
-  });
-
-  it('sandboxSetupScript：Sprite 補 languages_env／languages_paths 並以 pyenv 裝 numpy、pandas；E2B 兩者都沒有', () => {
-    const sprite = sandboxSetupScript('/home/sprite/agenthub', 'sprite');
-    for (const part of ['/etc/profile.d/languages_env', '/etc/profile.d/languages_paths', '/.sprite/bin/*', 'numpy pandas', 'pyenv']) {
-      expect(sprite).toContain(part);
-    }
-    // E2B 範本已裝好語言工具與 numpy、pandas，沒有 /.sprite/bin 的包裝腳本
-    const e2b = sandboxSetupScript('/home/user/agenthub', 'e2b');
+  it('sandboxSetupScript：執行環境的額外步驟接在共用設定之後、收緊 .env 之前；沒有就只有共用的部分', () => {
+    const base = sandboxSetupScript('/home/user/agenthub');
     for (const part of ['languages_env', 'languages_paths', '/.sprite/bin', 'numpy', 'pandas', 'pyenv']) {
-      expect(e2b).not.toContain(part);
+      expect(base).not.toContain(part);
     }
-    // 其餘（帳號、工作區、沙盒腳本、收緊 runtime 目錄）兩邊相同
-    expect(e2b).toContain('useradd --create-home --shell /bin/bash agent');
-    expect(e2b).toContain(`printf '%s' ${shellQuote(RUNTIME_SUPERVISOR_SCRIPT)} | sudo tee /usr/local/bin/agenthub-runtime >/dev/null`);
-    expect(e2b).toContain("chmod 600 '/home/user/agenthub/.env'");
-    expect(e2b).toContain("chmod 700 '/home/user/agenthub'");
+    expect(base).toContain('useradd --create-home --shell /bin/bash agent');
+    expect(base).toContain("chmod 600 '/home/user/agenthub/.env'");
+
+    const lines = sandboxSetupScript('/home/user/agenthub', ['echo A', 'echo B']).split('\n');
+    const a = lines.indexOf('echo A');
+    expect(lines[a + 1]).toBe('echo B');
+    expect(a).toBeGreaterThan(lines.findIndex((l) => l.startsWith('sudo chmod 755 /usr/local/bin/agenthub-sandbox ')));
+    expect(a).toBeLessThan(lines.findIndex((l) => l.includes("'/home/user/agenthub/.env'")));
   });
 });

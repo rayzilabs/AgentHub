@@ -1,6 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { E2B_TIMEOUT_MS } from '@/lib/hosts/e2b';
 import type { Machine } from '@/lib/hosts/types';
 import { HttpError } from '@/lib/http';
 import {
@@ -188,8 +187,7 @@ describe('代管版本：狀態推進', () => {
     await syncVersion(db, id, ops);
     await syncVersion(db, id, ops);
     expect(calls.map((c) => c.fn)).toEqual(['extend', 'readState', 'extend', 'readState']);
-    expect(calls[0].args).toEqual([machine, E2B_TIMEOUT_MS.mcp]);
-    expect(E2B_TIMEOUT_MS.mcp).toBe(15 * 60_000);
+    expect(calls[0].args).toEqual([machine, 15 * 60_000]);
     expect(calls[1].args).toEqual([machine]);
 
     // 延長失敗只警告，照樣推進
@@ -218,9 +216,10 @@ describe('代管版本：狀態推進', () => {
       const { ops, calls } = fakeHostedOps({ phase: 'installed', start: 'python server.py', log: 'ok' });
       ops.tools = [...tools];
       const v = await syncVersion(db, id, ops);
-      expect(calls.map((c) => c.fn)).toEqual(['readState', 'startService', 'listTools']);
-      expect(calls[1].args).toEqual([sprite('agenthub-mcp-a', 'https://a.sprites.app'), 'python server.py']);
-      expect(calls[2].args[0]).toEqual(sprite('agenthub-mcp-a', 'https://a.sprites.app'));
+      // Sprite 版本同樣先延長（Sprite 的 extend 什麼都不做），呼叫端不分家
+      expect(calls.map((c) => c.fn)).toEqual(['extend', 'readState', 'startService', 'listTools']);
+      expect(calls[2].args).toEqual([sprite('agenthub-mcp-a', 'https://a.sprites.app'), 'python server.py']);
+      expect(calls[3].args[0]).toEqual(sprite('agenthub-mcp-a', 'https://a.sprites.app'));
       expect(v.status).toBe(status);
       if (status === 'ready') expect(v.tools).toEqual([{ name: 'rate' }]);
       else expect(v.log_tail).toContain('沒有任何工具');

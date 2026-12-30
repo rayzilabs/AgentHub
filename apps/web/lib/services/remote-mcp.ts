@@ -1,14 +1,11 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { hostFor, projectMachine } from '@/lib/hosts';
-import type { HostName, Liveness, Machine, RuntimeHost } from '@/lib/hosts/types';
+import { hostFor, keepAlive, projectMachine } from '@/lib/hosts';
+import type { HostName, Machine, RuntimeHost } from '@/lib/hosts/types';
 import { HttpError, upstreamHeaders } from '@/lib/http';
 import type { Db } from '@/lib/supabase/admin';
 
 /** edge：平台代管時版本所在的機器，轉送時向它的執行環境取邊緣驗證標頭；versionId 只用來記 log */
 export type RemoteTarget = { url: string; templateId: string | null; creatorId: string | null; edge?: Machine; versionId?: string };
-
-/** 閘道每次轉送前把 E2B 代管沙盒延長這麼久：連續使用時不會中途暫停，閒置後暫停 */
-export const HOSTED_EXTEND_MS = 5 * 60_000;
 
 /** 找出顧問鎖定的創作者 MCP 網址；顧問不存在、不屬於這個專案或沒有這個 MCP 時拒絕 */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -55,21 +52,11 @@ export async function resolveRemoteTarget(db: Db, instanceId: string, mcpName: s
   return { ...base, url: target.url };
 }
 
-/**
- * E2B 的逾時不看流量：轉送前延長代管沙盒。延長失敗只警告、照樣轉送（請求本身會叫醒暫停的沙盒）；
- * 沙盒已不存在回 503，由營運重新部署。Sprite 不需要。
- */
+/** 轉送前延長代管機器；機器已不存在回 503，由營運重新部署 */
 export async function keepHostedAlive(
   edge: Machine, versionId: string | undefined, hosts: (n: HostName) => RuntimeHost = hostFor,
 ): Promise<void> {
-  if (edge.host !== 'e2b') return;
-  let live: Liveness | undefined;
-  try {
-    live = await hosts(edge.host).extend(edge, HOSTED_EXTEND_MS);
-  } catch (e) {
-    console.warn('[mcp] 延長代管沙盒存活失敗，照樣轉送', versionId, e);
-  }
-  if (live === 'gone') {
+  if ((await keepAlive(hosts(edge.host), edge, 'mcp')) === 'gone') {
     console.error('[mcp] 代管沙盒已不存在，需要重新部署', versionId);
     throw new HttpError(503, '這個工具服務暫時無法使用');
   }

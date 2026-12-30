@@ -6,6 +6,10 @@ export type Liveness = 'running' | 'paused' | 'gone';
 
 export interface RuntimeHost {
   readonly name: HostName;
+  /** 機器冷開機或叫醒後，服務會不會自己起來（Sprite 有服務管理員；E2B 沒有，要平台重啟） */
+  readonly restartsServicesItself: boolean;
+  /** 佈建 runtime 時接在共用沙盒設定之後、以 runtime 帳號執行的額外指令（每行一個） */
+  readonly runtimeSetup: readonly string[];
   /** claim：固定名稱（spriteName／hostedSpriteName）。Sprite 用它當名稱；E2B 寫進 metadata.claim */
   create(claim: string, kind: MachineKind): Promise<Machine>;
   /** name 可以是機器名稱或 claim；已不在算成功；只刪本平台、前綴相符的 */

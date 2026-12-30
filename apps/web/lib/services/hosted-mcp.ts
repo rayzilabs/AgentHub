@@ -2,8 +2,7 @@ import { env } from '@/lib/env';
 import { HttpError } from '@/lib/http';
 import { signCreatorToken } from '@/lib/platform-tokens';
 import { MAX_ZIP_BYTES, RETIRABLE } from '@/lib/hosted-ui';
-import { defaultHost, projectMachine } from '@/lib/hosts';
-import { E2B_TIMEOUT_MS } from '@/lib/hosts/e2b';
+import { defaultHost, keepAlive, projectMachine } from '@/lib/hosts';
 import type { HostName, Liveness, Machine } from '@/lib/hosts/types';
 import { errorText } from '@/lib/hosts/sprite';
 import type { Db } from '@/lib/supabase/admin';
@@ -262,16 +261,8 @@ export async function syncVersion(db: Db, versionId: string, ops: HostedOps, now
   const m = projectMachine(version);
   // 另一個請求正在建立
   if (!m) return version;
-  if (m.host === 'e2b') {
-    // E2B 的逾時不看流量：部署由讀取推進，每次讀取都延長，避免安裝做到一半被暫停
-    let live: Liveness | undefined;
-    try {
-      live = await ops.extend(m, E2B_TIMEOUT_MS.mcp);
-    } catch (e) {
-      console.warn('[hosted-deploy] 延長沙盒存活失敗，照樣推進', version.id, e);
-    }
-    if (live === 'gone') return fail('代管環境已不存在，請重新部署', version.log_tail);
-  }
+  // 部署由讀取推進，每次讀取都延長，避免安裝做到一半被暫停
+  if ((await keepAlive(ops, m, 'deploy')) === 'gone') return fail('代管環境已不存在，請重新部署', version.log_tail);
   const state = await ops.readState(m);
   if (state.phase === 'failed') return fail(state.error, state.log);
   if (state.phase === 'installing') {

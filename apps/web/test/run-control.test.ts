@@ -325,7 +325,7 @@ describe('forwardToRuntime', () => {
     expect(forward.mock.calls[0][0]).toEqual(machine);
   });
 
-  it('extend 失敗只警告，照樣轉送；Sprite 專案不 extend', async () => {
+  it('extend 失敗只警告，照樣轉送', async () => {
     const { project } = await e2bSetup();
     const host = fakeRuntimeHost('e2b');
     host.extend.mockRejectedValue(new Error('E2B API 500'));
@@ -336,10 +336,13 @@ describe('forwardToRuntime', () => {
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
 
-    const sprite = await setup();
-    const spriteHost = fakeRuntimeHost('sprite');
-    await forwardToRuntime(db, sprite.project.id, body, fakeForward(200), () => spriteHost);
-    expect(spriteHost.extend).not.toHaveBeenCalled();
+  });
+
+  it('Sprite 專案同樣轉送前延長（Sprite 的 extend 什麼都不做），呼叫端不分家', async () => {
+    const { project, machine } = await setup();
+    const host = fakeRuntimeHost('sprite');
+    await forwardToRuntime(db, project.id, body, fakeForward(200), () => host);
+    expect(host.extend).toHaveBeenCalledExactlyOnceWith(machine, 300_000);
   });
 
   it('extend 回 gone：不轉送，直接標成 error 回 410', async () => {
@@ -409,6 +412,16 @@ describe('forwardToRuntime', () => {
     expect(host.exec).not.toHaveBeenCalled();
     expect(forward).toHaveBeenCalledOnce();
     expect(await projectState(project.id)).toEqual({ sprite_status: 'ready', sprite_error: null });
+  });
+
+  it('重不重啟看執行環境的能力，不看名稱：會自己重啟服務的就不代勞', async () => {
+    const { project } = await e2bSetup();
+    const host = { ...fakeRuntimeHost('e2b'), restartsServicesItself: true };
+    const forward = vi.fn<typeof forwardChat>(async () => { throw unreachable(); });
+
+    await expect(forwardToRuntime(db, project.id, body, forward, () => host)).rejects.toMatchObject({ status: 502 });
+    expect(host.startService).not.toHaveBeenCalled();
+    expect(forward).toHaveBeenCalledOnce();
   });
 
   it('Sprite 專案連不上且機器不見：同樣標成 error，回 410', async () => {
@@ -495,7 +508,7 @@ describe('keepalive', () => {
     expect(res.status).toBe(401);
   });
 
-  it('E2B 專案呼叫 extend 5 分鐘；Sprite 專案不呼叫', async () => {
+  it('延長 5 分鐘並回傳狀態；Sprite 專案同樣呼叫（extend 什麼都不做）', async () => {
     const { project } = await setup();
     await db.from('projects').update({ host: 'e2b', sprite_name: 'sbx-k', sprite_url: 'https://8080-sbx-k.e2b.app', host_token: 'tk' })
       .eq('id', project.id).throwOnError();
@@ -507,7 +520,15 @@ describe('keepalive', () => {
 
     const sprite = await setup();
     const spriteHost = fakeRuntimeHost('sprite');
-    expect(await extendForKeepalive(db, sprite.project.id, () => spriteHost)).toEqual({ ok: true });
-    expect(spriteHost.extend).not.toHaveBeenCalled();
+    expect(await extendForKeepalive(db, sprite.project.id, () => spriteHost)).toEqual({ ok: true, state: 'running' });
+    expect(spriteHost.extend).toHaveBeenCalledExactlyOnceWith(sprite.machine, 300_000);
+  });
+
+  it('還沒有機器時什麼都不做', async () => {
+    const { project } = await setup();
+    await db.from('projects').update({ sprite_name: null, sprite_url: null }).eq('id', project.id).throwOnError();
+    const host = fakeRuntimeHost('sprite');
+    expect(await extendForKeepalive(db, project.id, () => host)).toEqual({ ok: true });
+    expect(host.extend).not.toHaveBeenCalled();
   });
 });
