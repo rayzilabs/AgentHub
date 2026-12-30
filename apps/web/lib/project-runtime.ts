@@ -271,7 +271,7 @@ export async function provisionProject(db: Db, projectId: string, hosts: (n: Hos
     await bringUpProject(db, host, projectId, {
       existing: existing && (await host.status(existing)) !== 'gone' ? existing : null,
       // 建好就寫回：之後的步驟失敗時，刪除專案或重新建立都找得到這台
-      created: (m) => setMachineState(db, projectId, { name: m.name, url: m.url, token: m.token }),
+      created: (m) => setMachineState(db, projectId, m),
     });
     await setMachineState(db, projectId, { status: 'ready' });
   } catch (e) {

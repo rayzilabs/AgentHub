@@ -1,5 +1,5 @@
 import { defaultHost } from '@/lib/hosts';
-import type { HostName } from '@/lib/hosts/types';
+import type { HostName, Machine } from '@/lib/hosts/types';
 import { HttpError } from '@/lib/http';
 import type { SkillMeta } from '@/lib/skills-zip';
 import type { Db } from '@/lib/supabase/admin';
@@ -32,7 +32,8 @@ export type ThreadRow = { id: string; project_id: string; title: string; created
 
 export type ProjectDetail = { project: ProjectRow; agents: AgentSummary[]; threads: ThreadRow[] };
 
-// 資料表欄位沿用最早的 sprite_* 命名（不限 Sprite，E2B 也用）；讀出時改叫 machine_*，其他地方只看這組名稱
+// 資料表欄位沿用最早的 sprite_* 命名（不限 Sprite，E2B 也用）；ProjectRow 改叫 machine_*，頁面與 API 只看這組名稱
+// （連機器用的 loadProjectMachine 等另外直接查資料表）
 export const PROJECT_COLUMNS = 'id, owner_id, name, machine_name:sprite_name, machine_url:sprite_url, machine_status:sprite_status, machine_error:sprite_error, host, created_at';
 export const THREAD_COLUMNS = 'id, project_id, title, created_at';
 
@@ -100,13 +101,10 @@ export async function getProjectDetail(db: Db, userId: string, id: string): Prom
   return { project, agents, threads: threadsResult.data as ThreadRow[] };
 }
 
-export type MachineState = {
+/** 機器的 token（流量通行證）只寫不讀：ProjectRow 不含它，不會送到瀏覽器 */
+export type MachineState = Partial<Pick<Machine, 'name' | 'url' | 'token'>> & {
   status?: ProjectRow['machine_status'];
   error?: string | null;
-  name?: string | null;
-  url?: string | null;
-  /** 流量通行證只寫不讀：ProjectRow 不含它，不會送到瀏覽器 */
-  token?: string | null;
 };
 
 export async function setMachineState(db: Db, id: string, state: MachineState): Promise<void> {

@@ -66,10 +66,9 @@ describe('projects service', () => {
     const owner = await seedUser(db);
     const p = await createProject(db, owner.id, 'p');
     await setMachineState(db, p.id, { status: 'ready', name: 'sbx-1', url: 'https://s.example', token: 'tok' });
-    expect(await getOwnProject(db, owner.id, p.id)).toMatchObject({
-      machine_status: 'ready', machine_name: 'sbx-1', machine_url: 'https://s.example', machine_error: null,
-    });
-    expect(await getOwnProject(db, owner.id, p.id)).not.toHaveProperty('host_token');
+    const ready = await getOwnProject(db, owner.id, p.id);
+    expect(ready).toMatchObject({ machine_status: 'ready', machine_name: 'sbx-1', machine_url: 'https://s.example', machine_error: null });
+    expect(ready).not.toHaveProperty('host_token');
     expect((await db.from('projects').select('host_token').eq('id', p.id).single()).data).toEqual({ host_token: 'tok' });
     await setMachineState(db, p.id, { status: 'error', error: '壞了' });
     expect(await getOwnProject(db, owner.id, p.id)).toMatchObject({ machine_status: 'error', machine_error: '壞了', machine_url: 'https://s.example' });
