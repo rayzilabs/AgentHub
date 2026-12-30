@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from './images';
 import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { SkillMeta } from './types';
@@ -55,7 +55,7 @@ export function ensureConsultantEnv(opts: { workDir: string; requirements: strin
 
 async function ensureOnce({ workDir, requirements, run }: { workDir: string; requirements: string; run: Run }): Promise<EnvResult> {
   if (!requirements.trim()) return {};
-  const sha = createHash('sha256').update(requirements).digest('hex');
+  const sha = sha256Hex(Buffer.from(requirements));
   const venv = path.join(workDir, VENV);
   const bin = path.join(venv, 'bin');
 

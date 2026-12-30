@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from './images';
 
 type Part = { inlineData?: { mimeType: string; data: string }; functionResponse?: { parts?: Part[] } };
 type Body = { contents?: { parts?: Part[] }[] };
@@ -25,7 +25,7 @@ export function rewriteImageParts(body: string, urlFor: (sha256: string) => stri
       for (let i = 0; i < inner.length; i++) {
         const data = inner[i].inlineData;
         if (!data) continue;
-        const url = urlFor(createHash('sha256').update(Buffer.from(data.data, 'base64')).digest('hex'));
+        const url = urlFor(sha256Hex(Buffer.from(data.data, 'base64')));
         if (!url) continue;
         inner[i] = { fileData: { mimeType: data.mimeType, fileUri: url } } as Part;
         changed = true;
