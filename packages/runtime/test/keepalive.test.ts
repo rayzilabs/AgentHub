@@ -4,7 +4,7 @@ import { mkdtemp } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { startKeepAlive } from '../src/keepalive';
+import { startPlatformKeepAlive, startSpriteKeepAlive } from '../src/keepalive';
 
 // Windows 不能在一般路徑開 Unix socket，改用 named pipe
 async function sockPath() {
@@ -23,11 +23,9 @@ async function listen(handler: http.RequestListener) {
   return { sock, close };
 }
 
-const sprite = (socketPath: string, taskName: string) => ({
-  host: 'sprite' as const, taskName, socketPath, platformUrl: 'https://p.test', platformToken: 'tok',
-});
+const sprite = (socketPath: string, taskName: string) => ({ taskName, socketPath });
 
-describe('startKeepAlive', () => {
+describe('startSpriteKeepAlive', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -46,7 +44,7 @@ describe('startKeepAlive', () => {
     });
     await new Promise<void>((resolve) => server.listen(sock, resolve));
 
-    const keepAlive = await startKeepAlive({ ...sprite(sock, 'run-1'), intervalMs: 50 });
+    const keepAlive = await startSpriteKeepAlive({ ...sprite(sock, 'run-1'), intervalMs: 50 });
     await new Promise((r) => setTimeout(r, 130));
     await keepAlive.stop();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -57,7 +55,7 @@ describe('startKeepAlive', () => {
   });
 
   it('socket 不存在（本機開發）時不丟例外', async () => {
-    const keepAlive = await startKeepAlive({ ...sprite('/nonexistent/api.sock', 'run-2'), intervalMs: 50 });
+    const keepAlive = await startSpriteKeepAlive({ ...sprite('/nonexistent/api.sock', 'run-2'), intervalMs: 50 });
     await expect(keepAlive.stop()).resolves.toBeUndefined();
   });
 
@@ -68,7 +66,7 @@ describe('startKeepAlive', () => {
       res.statusCode = 500;
       res.end();
     });
-    const keepAlive = await startKeepAlive(sprite(sock, 'run-3'));
+    const keepAlive = await startSpriteKeepAlive(sprite(sock, 'run-3'));
     await keepAlive.stop();
     await close();
     expect(warn).toHaveBeenCalledWith('[keepalive] 登記失敗', 'HTTP 500');
@@ -81,19 +79,23 @@ describe('startKeepAlive', () => {
       // 永遠不回應
     });
     const start = Date.now();
-    const keepAlive = await startKeepAlive({ ...sprite(sock, 'run-4'), requestTimeoutMs: 50 });
+    const keepAlive = await startSpriteKeepAlive({ ...sprite(sock, 'run-4'), requestTimeoutMs: 50 });
     await expect(keepAlive.stop()).resolves.toBeUndefined();
     await close();
     expect(Date.now() - start).toBeLessThan(1000);
     expect(warn).toHaveBeenCalledWith('[keepalive] 登記失敗', expect.stringContaining('沒有回應'));
   });
 
-  it('e2b：立刻與每 interval 送 POST /api/runtime/keepalive，帶 Bearer 專案通行證；stop 只停計時、不送請求', async () => {
+});
+
+describe('startPlatformKeepAlive', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('立刻與每 interval 送 POST /api/runtime/keepalive，帶 Bearer 專案通行證；stop 只停計時、不送請求', async () => {
     const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => Response.json({ ok: true }));
-    const keepAlive = await startKeepAlive({
-      host: 'e2b', taskName: 'run-5', socketPath: '/nonexistent/api.sock', platformUrl: 'https://p.test', platformToken: 'proj-tok',
-      intervalMs: 50, fetchImpl,
-    });
+    const keepAlive = await startPlatformKeepAlive({ platformUrl: 'https://p.test', platformToken: 'proj-tok', intervalMs: 50, fetchImpl });
     await new Promise((r) => setTimeout(r, 130));
     await keepAlive.stop();
     const n = fetchImpl.mock.calls.length;
@@ -107,13 +109,13 @@ describe('startKeepAlive', () => {
     expect(fetchImpl.mock.calls.length).toBe(n);
   });
 
-  it('e2b：請求失敗只警告', async () => {
+  it('請求失敗只警告', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const base = { host: 'e2b' as const, taskName: 'run-6', socketPath: 'x', platformUrl: 'https://p.test', platformToken: 't', intervalMs: 10_000 };
-    const ka1 = await startKeepAlive({ ...base, fetchImpl: vi.fn(async () => { throw new Error('boom'); }) });
+    const base = { platformUrl: 'https://p.test', platformToken: 't', intervalMs: 10_000 };
+    const ka1 = await startPlatformKeepAlive({ ...base, fetchImpl: vi.fn(async () => { throw new Error('boom'); }) });
     await expect(ka1.stop()).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledWith('[keepalive] 延長失敗', expect.stringContaining('boom'));
-    const ka2 = await startKeepAlive({ ...base, fetchImpl: vi.fn(async () => new Response('x', { status: 500 })) });
+    const ka2 = await startPlatformKeepAlive({ ...base, fetchImpl: vi.fn(async () => new Response('x', { status: 500 })) });
     await ka2.stop();
     expect(warn).toHaveBeenCalledWith('[keepalive] 延長失敗', 'HTTP 500');
   });

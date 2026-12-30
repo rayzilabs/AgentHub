@@ -20,19 +20,12 @@ function call(socketPath: string, method: string, urlPath: string, timeoutMs: nu
   });
 }
 
-export type KeepAliveOptions = {
-  host: 'sprite' | 'e2b';
-  taskName: string;
-  socketPath: string;
-  platformUrl: string;
-  platformToken: string;
-  intervalMs?: number;
-  requestTimeoutMs?: number;
-  fetchImpl?: typeof fetch;
-};
+type Timing = { intervalMs?: number; requestTimeoutMs?: number };
 
 /** E2B 的逾時不看流量，改請平台延長；結束時什麼都不送，沙盒 5 分鐘後自己暫停 */
-async function startPlatformKeepAlive(o: KeepAliveOptions): Promise<{ stop(): Promise<void> }> {
+export async function startPlatformKeepAlive(
+  o: Timing & { platformUrl: string; platformToken: string; fetchImpl?: typeof fetch },
+): Promise<{ stop(): Promise<void> }> {
   const timeoutMs = o.requestTimeoutMs ?? KEEPALIVE_REQUEST_TIMEOUT_MS;
   const refresh = () =>
     (o.fetchImpl ?? fetch)(`${o.platformUrl}/api/runtime/keepalive`, {
@@ -53,8 +46,8 @@ async function startPlatformKeepAlive(o: KeepAliveOptions): Promise<{ stop(): Pr
   return { stop: async () => clearInterval(timer) };
 }
 
-export async function startKeepAlive(o: KeepAliveOptions): Promise<{ stop(): Promise<void> }> {
-  if (o.host === 'e2b') return startPlatformKeepAlive(o);
+/** Sprite 在沒有登記中的 task 時會休眠：開始時向 Tasks API 登記、定期更新，結束時取消 */
+export async function startSpriteKeepAlive(o: Timing & { taskName: string; socketPath: string }): Promise<{ stop(): Promise<void> }> {
   const { socketPath, taskName } = o;
   const intervalMs = o.intervalMs ?? KEEPALIVE_INTERVAL_MS;
   const requestTimeoutMs = o.requestTimeoutMs ?? KEEPALIVE_REQUEST_TIMEOUT_MS;
