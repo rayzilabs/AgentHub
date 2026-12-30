@@ -91,6 +91,36 @@ describe('syncSkills', () => {
   });
 });
 
+/**
+ * 計算 Storage 下載次數（與最多同時幾個下載）的連線。gate 有值時，下載結果先扣住，等到 gate 個下載都完成（或 1 秒後）才一起放行：
+ * 沒有依序進行時兩邊會同時開始寫入，用來重現交錯
+ */
+const countingDb = (gate?: number) => {
+  const counted = testDb();
+  const stats = { downloads: 0, inFlight: 0, maxInFlight: 0 };
+  let finished = 0;
+  let release!: () => void;
+  const gateOpen = new Promise<void>((r) => {
+    release = r;
+    setTimeout(r, 1_000);
+  });
+  const from = counted.storage.from.bind(counted.storage);
+  vi.spyOn(counted.storage, 'from').mockImplementation((id: string) => {
+    const api = from(id);
+    const download = api.download.bind(api);
+    api.download = (async (...a: Parameters<typeof download>) => {
+      stats.downloads++;
+      stats.maxInFlight = Math.max(stats.maxInFlight, ++stats.inFlight);
+      const result = await download(...a).finally(() => stats.inFlight--);
+      if (gate && ++finished >= gate) release();
+      if (gate) await gateOpen;
+      return result;
+    }) as typeof api.download;
+    return api;
+  });
+  return { counted, stats };
+};
+
 describe('syncToolbox', () => {
   afterAll(() => removeSeededToolbox(db));
 
@@ -105,34 +135,6 @@ describe('syncToolbox', () => {
     expect(await readFile(path.join(dir, 'scripts', 'run.py'), 'utf8')).toBe('print(1)');
   });
 
-  /**
-   * 計算 Storage 下載次數的連線。gate 有值時，下載結果先扣住，等到 gate 個下載都完成（或 1 秒後）才一起放行：
-   * 沒有依序進行時兩邊會同時開始寫入，用來重現交錯
-   */
-  const countingDb = (gate?: number) => {
-    const counted = testDb();
-    const stats = { downloads: 0 };
-    let finished = 0;
-    let release!: () => void;
-    const gateOpen = new Promise<void>((r) => {
-      release = r;
-      setTimeout(r, 1_000);
-    });
-    const from = counted.storage.from.bind(counted.storage);
-    vi.spyOn(counted.storage, 'from').mockImplementation((id: string) => {
-      const api = from(id);
-      const download = api.download.bind(api);
-      api.download = (async (...a: Parameters<typeof download>) => {
-        stats.downloads++;
-        const result = await download(...a);
-        if (gate && ++finished >= gate) release();
-        if (gate) await gateOpen;
-        return result;
-      }) as typeof api.download;
-      return api;
-    });
-    return { counted, stats };
-  };
 
   it('zip_path 相同時不重新下載；同一次同步裡重複的名稱只下載一次', async () => {
     const { agentsRoot } = await tmpRoots();
@@ -332,6 +334,30 @@ describe('syncSharedFiles', () => {
     expect(await readFile(local(roots.sharedRoot, W43), 'utf8')).toBe('本機改過');
   });
 
+  it('要下載的檔案有限並行預取（最多 4 個同時下載），寫入照路徑順序', async () => {
+    const projectId = await newProject();
+    const roots = await tmpRoots();
+    const names = ['a', 'b', 'c', 'd', 'e', 'f'].map((n) => `資料/${n}.txt`);
+    const ids = [];
+    for (const n of names) ids.push(await seedSharedFile(db, projectId, n, n));
+    const { counted, stats } = countingDb();
+    const writes: string[] = [];
+    const recording: Sandbox = {
+      ...sandbox,
+      spawn: (argv, o) => {
+        if (isWrite(argv)) writes.push(argv[argv.indexOf('sync') + 1] ?? '');
+        return sandbox.spawn(argv, o);
+      },
+    };
+
+    const synced = await syncSharedFiles(counted, projectId, roots.sharedRoot, { sandbox: recording, statePath: roots.syncState });
+    expect(synced.map((f) => f.path)).toEqual(names);
+    for (const n of names) expect(await readFile(local(roots.sharedRoot, n), 'utf8')).toBe(n);
+    expect(stats.maxInFlight).toBeGreaterThan(1);
+    expect(stats.maxInFlight).toBeLessThanOrEqual(4);
+    expect(writes).toEqual(names);
+  });
+
   it('同一路徑換成新的檔案（刪掉再上傳同名檔）時重新下載', async () => {
     const projectId = await newProject();
     const roots = await tmpRoots();
@@ -489,12 +515,14 @@ describe('syncSharedFiles', () => {
     expect(await readFile(path.join(roots.sharedRoot, '資料', 'a.txt'), 'utf8')).toBe('A1');
   });
 
-  it('總時間用完時略過剩下要寫入的檔案（留在紀錄），下次同步補上', async () => {
+  it('總時間用完時略過剩下要寫入的檔案（留在紀錄、不再下載），下次同步補上', async () => {
     const projectId = await newProject();
     const roots = await tmpRoots();
     const a = await seedSharedFile(db, projectId, '資料/a.txt', 'A1');
     const io = { sandbox, statePath: roots.syncState };
-    expect(await syncSharedFiles(db, projectId, roots.sharedRoot, { ...io, budgetMs: 0 })).toEqual([]);
+    const { counted, stats } = countingDb();
+    expect(await syncSharedFiles(counted, projectId, roots.sharedRoot, { ...io, budgetMs: 0 })).toEqual([]);
+    expect(stats.downloads).toBe(0);
     expect(await exists(path.join(roots.sharedRoot, '資料', 'a.txt'))).toBe(false);
     expect(await state(roots)).toEqual({ '資料/a.txt': '' });
     expect(await syncSharedFiles(db, projectId, roots.sharedRoot, io)).toEqual([{ path: '資料/a.txt', fileId: a }]);

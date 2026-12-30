@@ -156,6 +156,8 @@ function isPlainName(name: string): boolean {
 
 /** Linux 整條路徑的上限 */
 const PATH_MAX_BYTES = 4095;
+/** 共用資料夾同步時，同時預取下載的檔案數 */
+const PREFETCH_DOWNLOADS = 4;
 
 /** 同步到 sharedRoot 底下的一個雲端檔案；path 以 / 分隔、相對 sharedRoot */
 export type SharedFile = { path: string; fileId: string };
@@ -233,10 +235,12 @@ function ancestors(p: string): string[] {
   return segs.slice(1).map((_, i) => segs.slice(0, i + 1).join('/'));
 }
 
-/** 從 root 往下逐層確認都是真的資料夾（lstat：symlink 不算）；只讀不改 */
-async function isRealDirChain(root: string, p: string): Promise<boolean> {
+/** 從 root 往下逐層確認都是真的資料夾（lstat：symlink 不算）；只讀不改。known 記住已確認過的資料夾，不重複 lstat */
+async function isRealDirChain(root: string, p: string, known?: Set<string>): Promise<boolean> {
   for (const dir of ancestors(p)) {
+    if (known?.has(dir)) continue;
     if (!(await lstat(path.join(root, ...dir.split('/'))).catch(() => null))?.isDirectory()) return false;
+    known?.add(dir);
   }
   return true;
 }
@@ -323,17 +327,43 @@ export async function syncSharedFiles(db: Db, projectId: string, sharedRoot: str
     });
   }
 
+  // 先在本機判斷哪些要下載（同一次同步裡確認過的資料夾不重複檢查；寫入只會把路徑換成真資料夾，不會讓確認過的失效）
+  const realDirs = new Set<string>();
+  const plan: { f: SharedFile; skip?: SyncError; download?: boolean }[] = [];
   for (const f of files) {
+    const local = path.join(sharedRoot, ...f.path.split('/'));
+    if (Buffer.byteLength(local) > PATH_MAX_BYTES) {
+      plan.push({ f, skip: new SyncError('路徑太長') });
+      continue;
+    }
+    const unchanged = previous[f.path] === f.fileId
+      && (await isRealDirChain(sharedRoot, f.path, realDirs))
+      && (await lstat(local).catch(() => null))?.isFile();
+    plan.push({ f, download: !unchanged });
+  }
+
+  // 下載有限並行預取，寫入仍照路徑順序一個一個來
+  const toFetch = plan.filter((p) => p.download).map((p) => p.f);
+  const fetchBytes = async (f: SharedFile) => {
+    const { data: blob, error } = await bucket.download(projectFilePath(projectId, f.fileId));
+    if (error || !blob) throw new SyncError(`無法下載：${error?.message ?? '空檔案'}`);
+    return new Uint8Array(await blob.arrayBuffer());
+  };
+  const prefetched: Promise<Uint8Array | Error>[] = [];
+  let nextFetch = 0;
+  for (const { f, skip, download } of plan) {
     try {
-      const local = path.join(sharedRoot, ...f.path.split('/'));
-      if (Buffer.byteLength(local) > PATH_MAX_BYTES) throw new SyncError('路徑太長');
-      const unchanged = previous[f.path] === f.fileId
-        && (await isRealDirChain(sharedRoot, f.path))
-        && (await lstat(local).catch(() => null))?.isFile();
-      if (!unchanged) {
-        const { data: blob, error } = await bucket.download(projectFilePath(projectId, f.fileId));
-        if (error || !blob) throw new SyncError(`無法下載：${error?.message ?? '空檔案'}`);
-        await inShared(io.sandbox, sharedRoot, WRITE_SCRIPT, [f.path, ...ancestors(f.path)], deadline, new Uint8Array(await blob.arrayBuffer()));
+      if (skip) throw skip;
+      if (download) {
+        // 時間用完就不再開始新的下載；已經在下載的照常等完
+        while (prefetched.length < PREFETCH_DOWNLOADS && nextFetch < toFetch.length && Date.now() < deadline) {
+          // 失敗先存成錯誤，輪到它時才回報
+          prefetched.push(fetchBytes(toFetch[nextFetch++]).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e)))));
+        }
+        const bytes = await prefetched.shift();
+        if (!bytes) throw new Error('同步超過總時間上限，下次再試');
+        if (bytes instanceof Error) throw bytes;
+        await inShared(io.sandbox, sharedRoot, WRITE_SCRIPT, [f.path, ...ancestors(f.path)], deadline, bytes);
       }
       next[f.path] = f.fileId;
       synced.push(f);

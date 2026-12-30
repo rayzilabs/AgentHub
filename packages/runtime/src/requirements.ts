@@ -23,9 +23,10 @@ const SUMMARY_MAX = 2_000;
 
 /** 顧問各 skill 的 requirements.txt（路徑與上架檢查相同），依 skill 路徑排序串接；沒有就回空字串 */
 export async function consultantRequirements(skillsDir: string, skills: Pick<SkillMeta, 'path'>[]): Promise<string> {
+  const raws = await Promise.all(skills.map((s) => s.path).sort()
+    .map((p) => readFile(path.join(skillsDir, p, 'requirements.txt'), 'utf8').catch(() => null)));
   let merged = '';
-  for (const p of skills.map((s) => s.path).sort()) {
-    const raw = await readFile(path.join(skillsDir, p, 'requirements.txt'), 'utf8').catch(() => null);
+  for (const raw of raws) {
     // BOM 只有在檔案開頭 pip 才會忽略；合併後會跑到中間，所以逐份去掉
     const text = raw?.replace(/^﻿/, '').replace(/\r\n/g, '\n');
     if (text?.trim()) merged += text.endsWith('\n') ? text : `${text}\n`;
