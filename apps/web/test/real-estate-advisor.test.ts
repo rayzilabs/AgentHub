@@ -147,6 +147,14 @@ describe('實價登錄（lvr.py）', () => {
     expect(r.warnings.join()).toContain('10 筆');
   });
 
+  it('有車位面積但車位價格沒有分開（填 0）時不扣車位，改用總價 ÷ 總面積並標示', () => {
+    // 總價 2,400 萬、總面積 40 坪（含車位 10 坪）、車位價 0 → 2,400 萬 ÷ 40 坪 = 60 萬／坪（扣掉車位面積會誤算成 80）
+    const row = sale(0, { 建物移轉總面積平方公尺: String(40 * PING), 總價元: '24000000', 車位總價元: '0', 車位移轉總面積平方公尺: String(10 * PING) });
+    const r = lvr('stats', '--file', csvFile(SALE_HEAD, [row]), '--kind', 'sale', '--samples', '1');
+    expect(r.samples[0].unit).toBe(60);
+    expect(r.flagged).toMatchObject({ 車位價格未分開: 1 });
+  });
+
   it('依行政區、路名、建物型態篩選', () => {
     const rows = [
       ...BASE_PRICES.map((p) => sale(p)),
@@ -179,6 +187,16 @@ describe('交易稅費（transaction_tax.py）', () => {
     expect(r.stamp_tax).toBe(6000);
     expect(r.registration_fee).toBe(2200);
     expect(r.deed_tax_deadline).toBe('2026-12-31');
+  });
+
+  it('印花稅元以下尾數不計', () => {
+    expect(tx('buyer', '--house-value', '800', '--land-value', '6000000', '--land-declared', '1000000').stamp_tax).toBe(6000);
+  });
+
+  it('自用住宅用地的提醒包含設籍條件與評定現值未達基地公告現值 10% 的限制', () => {
+    const notes = tx('land-vat', '--current-value', '8000000', '--previous-value', '2000000', '--cpi', '120', '--years', '10', '--self-use').notes.join();
+    expect(notes).toContain('辦竣戶籍登記');
+    expect(notes).toContain('10%');
   });
 
   it.each([
@@ -219,6 +237,19 @@ describe('交易稅費（transaction_tax.py）', () => {
     expect(txError(...INCOME, '--expenses', '500000', '--acquired', '2014-06-01', '--sold', '2026-12-01')).toContain('舊制');
   });
 
+  it('房地合一：110 年 7 月 1 日以前交易適用 1.0 的稅率，腳本不算', () => {
+    expect(txError(...INCOME, '--expenses', '500000', '--acquired', '2019-01-01', '--sold', '2020-07-01')).toContain('110 年 7 月 1 日');
+  });
+
+  it('房地合一：先算交易所得再減土地漲價總數額；所得為正、減完變負數時稅額 0，但不是可扣抵的交易損失', () => {
+    // 1,000 萬 − 950 萬 − 費用 20 萬 = 所得 30 萬；再減土地漲價總數額 50 萬 → 餘額 −20 萬
+    const r = tx('income-tax', '--price', '10000000', '--cost', '9500000', '--land-increment', '500000', '--expenses', '200000', '--acquired', '2020-03-01', '--sold', '2026-12-01');
+    expect(r.income).toBe(300000);
+    expect(r.taxable_income).toBe(-200000);
+    expect(r.tax).toBe(0);
+    expect(r.notes.join()).not.toContain('3 年內');
+  });
+
   it('房地合一：沒有費用單據時按成交價 3% 推計、最高 30 萬', () => {
     const r = tx(...INCOME, '--acquired', '2020-03-01', '--sold', '2026-12-01');
     expect(r.expenses).toBe(300000);
@@ -246,10 +277,21 @@ describe('持有稅（holding_tax.py）', () => {
 
   it('自住 1.2%；全國單一自住且現值在門檻以下 1%，超過門檻回到 1.2%', () => {
     expect(house('--value', '1000000', '--city', '臺北市', '--use', 'self').tax).toBe(12000);
-    expect(house('--value', '2000000', '--city', '臺北市', '--use', 'single-self')).toMatchObject({ rate: 0.01, tax: 20000 });
+    expect(house('--value', '2000000', '--city', '新北市', '--use', 'single-self')).toMatchObject({ rate: 0.01, tax: 20000 });
     const over = house('--value', '3500000', '--city', '臺北市', '--use', 'single-self');
     expect(over).toMatchObject({ rate: 0.012, tax: 42000 });
     expect(over.notes.join()).toContain('309萬1,400');
+  });
+
+  it('臺北市 116 年期單一自住稅基折減 10%（臺北市房屋稅徵收率表註 1），超過門檻不折減', () => {
+    const r = house('--value', '2000000', '--city', '臺北市', '--use', 'single-self');
+    expect(r).toMatchObject({ rate: 0.01, tax: 18000 }); // 200 萬 × (1 − 10%) × 1%
+    expect(r.notes.join()).toContain('折減 10%');
+    expect(house('--value', '3500000', '--city', '臺北市', '--use', 'single-self').tax).toBe(42000);
+  });
+
+  it('現值很低的住家用房屋提醒房屋稅條例第 15 條第 1 項第 9 款的免徵', () => {
+    expect(house('--value', '105000', '--city', '桃園市', '--use', 'self').notes.join()).toContain('第 15 條第 1 項第 9 款');
   });
 
   it('門檻沒查到的縣市要使用者提供 --threshold', () => {
@@ -300,6 +342,11 @@ describe('房貸試算（mortgage.py）', () => {
     expect(r.first_payment).toBe(47778);
     expect(r.last_payment).toBe(27833);
     expect(r.total_interest).toBe(3610000);
+  });
+
+  it('剛好是 0.5 元時四捨五入進位（不受浮點誤差影響）', () => {
+    // 105 萬 × (1.88% ÷ 12) × 361 ÷ 2 = 296,922.5
+    expect(loan('--principal', '1050000', '--rate', '1.88', '--years', '30', '--method', 'equal-principal').total_interest).toBe(296923);
   });
 
   it('給月收入時算月付占所得比', () => {

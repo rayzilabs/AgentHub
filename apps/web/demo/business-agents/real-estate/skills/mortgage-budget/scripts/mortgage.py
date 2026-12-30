@@ -18,29 +18,28 @@ import sys
 from decimal import ROUND_HALF_UP, Decimal
 
 
-def yuan(value: float) -> int:
-    """四捨五入到元（內建 round 遇 .5 會取偶數）。"""
-    return int(Decimal(str(value)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+def yuan(value: Decimal) -> int:
+    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 def main():
     p = argparse.ArgumentParser(description="房貸月付與總利息試算")
-    p.add_argument("--principal", type=float, required=True, help="貸款本金（元）")
-    p.add_argument("--rate", type=float, required=True, help="年利率（百分比）")
+    p.add_argument("--principal", type=Decimal, required=True, help="貸款本金（元）")
+    p.add_argument("--rate", type=Decimal, required=True, help="年利率（百分比）")
     p.add_argument("--years", type=int, required=True, help="貸款年限（含寬限期）")
     p.add_argument("--grace-years", type=int, default=0)
     p.add_argument("--method", choices=["equal-payment", "equal-principal"], default="equal-payment")
-    p.add_argument("--income", type=float, help="每月收入（元），用來算月付占收入比")
+    p.add_argument("--income", type=Decimal, help="每月收入（元），用來算月付占收入比")
     p.add_argument("--json", action="store_true")
     a = p.parse_args()
     if a.grace_years >= a.years:
         raise SystemExit("寬限期要比貸款年限短")
 
-    P, r = a.principal, a.rate / 100 / 12
+    P, r = a.principal, a.rate / 1200  # 全程用 Decimal，避免浮點誤差讓剛好 .5 元的金額捨錯
     grace_n, n = a.grace_years * 12, (a.years - a.grace_years) * 12
     interest_only = P * r
     grace_interest = interest_only * grace_n
-    result = {"method": a.method, "principal": yuan(P), "annual_rate": a.rate, "years": a.years, "grace_years": a.grace_years}
+    result = {"method": a.method, "principal": yuan(P), "annual_rate": float(a.rate), "years": a.years, "grace_years": a.grace_years}
     if grace_n:
         result["grace_payment"] = yuan(interest_only)
 
@@ -60,7 +59,7 @@ def main():
         steps.insert(0, f"寬限期 {grace_n} 個月只繳利息：{P:,.0f} × {r:.6f} = {yuan(interest_only):,}／月")
     steps.append(f"總利息 = {yuan(interest):,}；本息合計 = {yuan(P + interest):,}")
     if a.income:
-        result["payment_to_income"] = round(first / a.income, 4)
+        result["payment_to_income"] = float(round(first / a.income, 4))
         steps.append(f"月付占收入 = {yuan(first):,} ÷ {a.income:,.0f} = {first / a.income:.1%}")
     result["steps"] = steps
     result["notes"] = [

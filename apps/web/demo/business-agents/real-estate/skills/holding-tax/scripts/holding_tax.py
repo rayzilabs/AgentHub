@@ -27,6 +27,10 @@ THRESHOLDS = {
     "高雄市": 2_151_100, "基隆市": 1_333_000, "新竹市": 1_825_500, "新竹縣": 1_791_500, "苗栗縣": 1_650_900,
     "雲林縣": 1_851_800, "屏東縣": 1_292_600, "花蓮縣": 1_362_900, "澎湖縣": 1_986_100, "連江縣": 1_046_700,
 }
+MEDIA_ONLY = {"基隆市", "新竹縣"}  # 只查到媒體彙整，還沒有縣市公告原文佐證
+# 臺北市 114～116 年期單一自住稅基逐年折減 30%、20%、10%（臺北市房屋稅徵收率表註 1，117 年期起不再折減）
+TAIPEI_SINGLE_SELF_CUT = Decimal("0.10")
+LOW_VALUE_EXEMPT = 200_000  # 第 15 條第 1 項第 9 款的 10 萬元會隨標準價格重評調整，各縣市約 10～11 萬，抓寬一點提醒
 # 自 113 年 7 月 1 日起的差別稅率：(全國戶數上限, 稅率%)，最後一級上限 None；已逐級核對的縣市共用同一組級距
 DIFF_RATE_CITIES = {"臺北市", "新北市", "臺中市", "高雄市"}
 DIFF_TIERS = {
@@ -50,18 +54,24 @@ def wan(amount: int) -> str:
 def house(a) -> dict:
     city = a.city.strip().replace("台", "臺")
     notes = []
+    base = Decimal(a.value)
     if a.use == "self":
         rate = Decimal("1.2")
         basis = "自住或公益出租人出租 1.2%（房屋稅條例第 5 條第 1 項第 1 款第 1 目）"
+        if city == "臺北市":
+            notes.append(f"臺北市公益出租人出租的房屋，{PERIOD}稅基折減 12.5%（相當稅率 1.05%，臺北市房屋稅徵收率表註 3）；一般自住不折減")
     elif a.use == "single-self":
         threshold = a.threshold or THRESHOLDS.get(city)
         if threshold is None:
             raise SystemExit(f"{city} 的 {PERIOD}單一自住門檻沒有內建，請查縣市公告後用 --threshold 提供（元）")
-        source = "使用者提供" if a.threshold else f"{city} {PERIOD}公告"
+        source = "使用者提供" if a.threshold else f"{city} {PERIOD}{'媒體彙整，尚待縣市公告原文核對' if city in MEDIA_ONLY else '公告'}"
         within = a.value <= threshold
         rate = Decimal("1") if within else Decimal("1.2")
         basis = "全國單一自住且現值在門檻以下 1%，超過門檻 1.2%（房屋稅條例第 5 條第 1 項第 1 款第 1 目但書）"
         notes.append(f"門檻 {wan(threshold)} 元（{source}）；房屋現值 {a.value:,} 元{'在門檻以下' if within else '超過門檻'}")
+        if within and city == "臺北市":
+            base = base * (1 - TAIPEI_SINGLE_SELF_CUT)
+            notes.append(f"臺北市 {PERIOD}單一自住稅基折減 10%（相當稅率 0.9%，臺北市房屋稅徵收率表註 1；117 年期起不再折減）")
     else:
         if a.rate is not None:
             rate = Decimal(str(a.rate))
@@ -70,13 +80,18 @@ def house(a) -> dict:
             if city not in DIFF_RATE_CITIES:
                 raise SystemExit(f"{city} 的差別稅率沒有內建，請查縣市稅捐處公告或稅單，用 --rate 提供（百分比）")
             if not a.households:
-                raise SystemExit("請用 --households 提供本人、配偶、未成年子女全國持有的同類應稅住家用房屋戶數")
+                raise SystemExit("請用 --households 提供納稅義務人本人全國持有的同類應稅住家用房屋戶數（配偶名下的不合併）")
             rate = next(r for cap, r in DIFF_TIERS[a.use] if cap is None or a.households <= cap)
-            basis = f"{city} 自 113 年 7 月 1 日起的差別稅率，全國 {a.households} 戶（房屋稅條例第 5 條第 2 項，見 references/county-rates.md）"
-    tax = Decimal(a.value) * rate / 100 * a.months / 12
+            basis = f"{city} 自 113 年 7 月 1 日起的差別稅率，納稅義務人全國 {a.households} 戶（房屋稅條例第 5 條第 2 項，見 references/county-rates.md）"
+    if a.value <= LOW_VALUE_EXEMPT:
+        notes.append("自然人持有現值 10 萬元以下（依標準價格重評調整，各縣市金額不同）的住家用房屋，全國合計 3 戶以內免徵（房屋稅條例第 15 條第 1 項第 9 款），請查縣市公告的調整後金額")
+    if a.months != 12:
+        notes.append("按月計算只適用當期新建、增建、改建完成或拆除的房屋（房屋稅條例第 6-1 條第 2 項）；年中買賣由 2 月末日的所有人繳整期，雙方再依契約按交屋日分攤")
+    tax = base * rate / 100 * a.months / 12
+    shown = f"{a.value:,}" if base == a.value else f"{a.value:,} × (1 − 10%)"
     return {
         "use": USE_LABEL[a.use], "rate": float(rate / 100), "tax": yuan(tax), "basis": basis,
-        "steps": [f"房屋稅 = 現值 {a.value:,} × {rate}% × {a.months} ÷ 12 = {yuan(tax):,}"],
+        "steps": [f"房屋稅 = 現值 {shown} × {rate}% × {a.months} ÷ 12 = {yuan(tax):,}"],
         "notes": notes + [
             "要適用自住或出租稅率，要在每期開徵 40 日前（3 月 22 日前）申報，逾期從下一期適用（房屋稅條例第 7 條第 2 項）",
             "實際稅額以稅單為準；現值是房屋評定現值，不是成交價",
@@ -121,7 +136,7 @@ def main():
     h.add_argument("--households", type=int)
     h.add_argument("--threshold", type=int, help="單一自住門檻（元），縣市沒有內建時提供")
     h.add_argument("--rate", type=float, help="稅率（百分比），差別稅率沒有內建時提供")
-    h.add_argument("--months", type=int, default=12)
+    h.add_argument("--months", type=int, default=12, help="當期新建、增建、改建完成或拆除時的課稅月數；年中買賣不按月")
     ld = sub.add_parser("land")
     ld.add_argument("--value", type=int, required=True, help="同一縣市內的課稅地價總額")
     ld.add_argument("--start", type=int, help="累進起點地價")

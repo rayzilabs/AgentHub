@@ -165,14 +165,20 @@ def stats(rows, args) -> dict:
             excluded[reason] += 1
             continue
 
-        ping = (num(r.get(spec["area"])) - num(r.get(spec["park_area"]))) / PING
-        price = num(r.get(spec["price"])) - num(r.get(spec["park_price"]))
+        area, price = num(r.get(spec["area"])), num(r.get(spec["price"]))
+        park_area, park_price = num(r.get(spec["park_area"])), num(r.get(spec["park_price"]))
+        # 車位面積與價格都有才扣；只有一邊時跟內政部查詢網一樣用總價 ÷ 總面積，並標示
+        flags = match(remarks, FLAG)
+        if park_area > 0 and park_price > 0:
+            area, price = area - park_area, price - park_price
+        elif park_area > 0 or park_price > 0:
+            flags.append("車位價格未分開")
+        ping = area / PING
         if ping <= 0 or price <= 0:
             excluded["面積或價格不明"] += 1
             continue
         if (args.min_ping and ping < args.min_ping) or (args.max_ping and ping > args.max_ping):
             continue
-        flags = match(remarks, FLAG)
         flagged.update(flags)
         unit = price / ping / spec["divisor"]
         kept.append({
@@ -191,7 +197,10 @@ def stats(rows, args) -> dict:
     if rent:
         warnings.append("租金資料只涵蓋不動產經紀業居間代理與包租業轉租的租約，房東自己出租的大多不在裡面，只是部分市場")
     else:
-        warnings.append("買賣在辦完移轉登記後才申報，最近一兩個月的成交通常還沒出現")
+        warnings.append(
+            "成屋買賣在申請所有權移轉登記時一併申報（平均地權條例第 47 條第 2 項），預售屋在簽約或解約日起 30 日內申報（第 47-3 條），"
+            "最近一兩個月的成交通常還沒出現"
+        )
     warnings.append("單筆成交不等於行情；這是成交資料整理，不是估價")
 
     kept.sort(key=lambda k: k["date"], reverse=True)

@@ -27,6 +27,7 @@ import sys
 from decimal import ROUND_HALF_UP, Decimal
 
 HOUSE_LAND_REFORM = dt.date(2016, 1, 1)  # 105 年 1 月 1 日以後取得才適用房地合一
+HOUSE_LAND_2_0 = dt.date(2021, 7, 1)  # 110 年 7 月 1 日以後交易適用房地合一 2.0 的稅率
 SELF_USE_EXEMPT = 4_000_000
 EXPENSE_RATE = Decimal("0.03")
 EXPENSE_CAP = 300_000
@@ -51,7 +52,7 @@ def add_years(d: dt.date, years: int) -> dt.date:
 def buyer(a) -> dict:
     deed_tax = yuan(Decimal(a.house_value) * Decimal("0.06"))
     stamp_base = a.house_value + a.land_value
-    stamp_tax = yuan(Decimal(stamp_base) / 1000)
+    stamp_tax = stamp_base // 1000  # 元以下尾數不計
     reg_base = a.land_declared + a.house_value
     registration_fee = yuan(Decimal(reg_base) / 1000)
     r = {
@@ -94,9 +95,11 @@ def land_vat(a) -> dict:
         tax = increment * Decimal("0.10")
         steps.append(f"自用住宅用地：{yuan(increment):,} × 10% = {yuan(tax):,}（第 34 條）")
         notes.append(
-            "自用住宅用地要符合：都市土地 3 公畝、非都市 7 公畝以內；出售前 1 年內沒有營業或出租；一生一次（第 34 條第 1～4 項）。"
-            "用過一次後，再出售要符合一生一屋 5 個條件（第 34 條第 5 項），請逐項確認"
+            "自用住宅用地要符合：土地所有權人或配偶、直系親屬在該地辦竣戶籍登記，沒有出租或營業（第 9 條）；"
+            "出售前 1 年內沒有營業或出租；房屋評定現值未達基地公告土地現值 10% 時不適用，但房屋完工滿 1 年以上不在此限；"
+            "一生一次（第 34 條第 1～4 項）。用過一次後，再出售要符合一生一屋 5 個條件（第 34 條第 5 項），請逐項確認"
         )
+        notes.append("10% 只適用都市土地 3 公畝、非都市 7 公畝以內的部分，超過部分按一般稅率，要分開計算（第 34 條第 1 項）")
     else:
         # 速算公式：漲價總數額 × 稅率 − 調整後前次移轉現值 × 累進差額
         rate, deduct = ("0.20", "0") if ratio < 1 else ("0.30", "0.10") if ratio < 2 else ("0.40", "0.30")
@@ -117,15 +120,19 @@ def income_tax(a) -> dict:
     acquired, sold = a.acquired, a.sold
     if acquired < HOUSE_LAND_REFORM:
         raise SystemExit(f"取得日 {a.acquired} 在 105 年 1 月 1 日以前，適用舊制（房屋交易所得併入綜合所得稅），本腳本不計算，請洽國稅局或會計師")
+    if sold < HOUSE_LAND_2_0:
+        raise SystemExit(f"交易日 {a.sold} 在 110 年 7 月 1 日以前，適用房地合一 1.0 的稅率，本腳本只算 2.0，請洽國稅局或會計師")
 
     expenses = a.expenses
     notes = []
     if expenses is None:
         expenses = min(yuan(Decimal(a.price) * EXPENSE_RATE), EXPENSE_CAP)
         notes.append(f"沒有提供費用，按成交價 3% 推計、最高 30 萬元：{expenses:,}（所得稅法第 14-6 條）；有單據時用實際金額")
-    taxable = a.price - a.cost - expenses - a.land_increment
+    income = a.price - a.cost - expenses
+    taxable = income - a.land_increment
     steps = [
-        f"所得額 = 成交價 {a.price:,} − 成本 {a.cost:,} − 費用 {expenses:,} − 土地漲價總數額 {a.land_increment:,} = {taxable:,}（第 14-4 條第 1、3 項）"
+        f"交易所得 = 成交價 {a.price:,} − 成本 {a.cost:,} − 費用 {expenses:,} = {income:,}（第 14-4 條第 1 項）",
+        f"課稅餘額 = 交易所得 {income:,} − 土地漲價總數額 {a.land_increment:,} = {taxable:,}（第 14-4 條第 3 項）",
     ]
 
     over = lambda years: sold > add_years(acquired, years)  # noqa: E731 「超過 N 年」
@@ -150,13 +157,15 @@ def income_tax(a) -> dict:
         steps.append(f"稅率 {int(rate * 100)}%：{label}")
         steps.append(f"應納稅額 = max({taxable:,}, 0) × {int(rate * 100)}% = {yuan(tax):,}")
 
-    if taxable < 0:
-        notes.append("交易損失可以從交易日以後 3 年內的房屋、土地交易所得減除（第 14-4 條第 2 項）；有損失也要申報")
+    if income < 0:
+        notes.append(f"交易損失 {-income:,} 可以從交易日以後 3 年內的房屋、土地交易所得減除（第 14-4 條第 2 項）；有損失也要申報")
+    elif taxable < 0:
+        notes.append("交易所得是正的，只是減掉土地漲價總數額後沒有餘額，所以不用繳稅；這不是交易損失，不能扣抵以後的所得")
     filing = deadline(sold)
     notes.append(f"不論有無應納稅額，完成所有權移轉登記日的次日起 30 日內申報，末日 {filing}（第 14-5 條；末日遇假日順延）")
     notes.append("出售自住房地繳稅後 2 年內重購自住房地，可申請按重購價占出售價比率退稅（第 14-8 條）")
     return {
-        "expenses": expenses, "taxable_income": taxable, "rate": float(rate), "tax": yuan(tax),
+        "expenses": expenses, "income": income, "taxable_income": taxable, "rate": float(rate), "tax": yuan(tax),
         "filing_deadline": filing, "steps": steps, "notes": notes,
     }
 
