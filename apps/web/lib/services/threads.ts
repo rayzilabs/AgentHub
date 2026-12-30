@@ -1,9 +1,10 @@
 import type { UIMessage } from 'ai';
-import { loadProjectMachine } from '@/lib/hosts';
+import { projectMachine } from '@/lib/hosts';
+import type { Machine } from '@/lib/hosts/types';
 import { HttpError } from '@/lib/http';
 import { defaultRunCheck, INTERRUPTED_ERROR, markRunInterrupted, type RunCheck } from '@/lib/run-liveness';
 import type { Db } from '@/lib/supabase/admin';
-import { getOwnProject, PROJECT_COLUMNS, type ProjectRow, THREAD_COLUMNS, type ThreadRow } from './projects';
+import { getOwnProject, PROJECT_COLUMNS, type ProjectRow, THREAD_COLUMNS, type ThreadRow, withCheck } from './projects';
 
 export type QueuedView = { id: string; text: string };
 
@@ -31,8 +32,10 @@ export type MemoryView = {
 export const STALE_RUN_MS = 20 * 60_000;
 
 export async function listThreads(db: Db, userId: string, projectId: string): Promise<ThreadRow[]> {
-  await getOwnProject(db, userId, projectId);
-  const { data, error } = await db.from('threads').select(THREAD_COLUMNS).eq('project_id', projectId).order('created_at', { ascending: false });
+  const [, { data, error }] = await withCheck(
+    getOwnProject(db, userId, projectId),
+    db.from('threads').select(THREAD_COLUMNS).eq('project_id', projectId).order('created_at', { ascending: false }),
+  );
   if (error) throw error;
   return data as ThreadRow[];
 }
@@ -48,24 +51,28 @@ export async function createThread(db: Db, userId: string, projectId: string, ti
   return data as ThreadRow;
 }
 
-export async function getOwnThread(db: Db, userId: string, threadId: string): Promise<{ thread: ThreadRow; project: ProjectRow }> {
-  // 一次查完對話與專案；不是擁有者和不存在一樣說成找不到對話
+export async function getOwnThread(
+  db: Db, userId: string, threadId: string,
+): Promise<{ thread: ThreadRow; project: ProjectRow; machine: Machine | null }> {
+  // 一次查完對話、專案與機器；不是擁有者和不存在一樣說成找不到對話。
+  // 機器的通行證只在伺服器端用：不放進 project（會送到瀏覽器），另外回傳
   const { data, error } = await db.from('threads')
-    .select(`${THREAD_COLUMNS}, project:projects!inner(${PROJECT_COLUMNS})`)
+    .select(`${THREAD_COLUMNS}, project:projects!inner(${PROJECT_COLUMNS}, host_token)`)
     .eq('id', threadId).eq('project.owner_id', userId).maybeSingle();
   if (error) throw error;
   if (!data) throw new HttpError(404, '找不到這串對話');
-  const { project, ...thread } = data;
-  return { thread: thread as ThreadRow, project: project as unknown as ProjectRow };
+  const { project: row, ...thread } = data;
+  const { host_token, ...project } = row as unknown as ProjectRow & { host_token: string | null };
+  const machine = projectMachine({ host: project.host, sprite_name: project.machine_name, sprite_url: project.machine_url, host_token });
+  return { thread: thread as ThreadRow, project, machine };
 }
 
 export async function getThreadMessages(db: Db, userId: string, threadId: string, checkRun: RunCheck = defaultRunCheck(db)): Promise<ThreadMessages> {
-  const { project } = await getOwnThread(db, userId, threadId);
-  const [messagesResult, runResult, queuedResult] = await Promise.all([
+  const [{ project, machine }, [messagesResult, runResult, queuedResult]] = await withCheck(getOwnThread(db, userId, threadId), Promise.all([
     db.from('messages').select('ui_message, run_id, updated_at').eq('thread_id', threadId).in('kind', ['user', 'final']).order('created_at'),
     db.from('runs').select('id, status, error, started_at').eq('thread_id', threadId).order('started_at', { ascending: false }).limit(1).maybeSingle(),
     db.from('queued_messages').select('id, text').eq('thread_id', threadId).order('created_at'),
-  ]);
+  ]));
   if (messagesResult.error) throw messagesResult.error;
   if (runResult.error) throw runResult.error;
   if (queuedResult.error) throw queuedResult.error;
@@ -82,9 +89,7 @@ export async function getThreadMessages(db: Db, userId: string, threadId: string
   const base = { messages, queued, startedAt: run.started_at as string, updatedAt };
   if (run.status === 'running') {
     // 直接問 runtime：程序被砍或重啟時，它會明確說不知道這個 run，不必等到 20 分鐘。
-    // 通行證不在專案資料裡（不送到瀏覽器），另外讀機器
-    const m = project.machine_url ? await loadProjectMachine(db, project.id) : null;
-    if (m && (await checkRun(m, run.id, project.id)) === 'gone') {
+    if (machine && (await checkRun(machine, run.id, project.id)) === 'gone') {
       if (await markRunInterrupted(db, run.id)) return { ...base, running: false, runStatus: 'failed', error: INTERRUPTED_ERROR };
       // 沒改到：問的空檔裡 runtime 剛好寫完結果才回答「不在」，照實際結果回答
       const { data: latest, error } = await db.from('runs').select('status, error').eq('id', run.id).single();
@@ -98,12 +103,11 @@ export async function getThreadMessages(db: Db, userId: string, threadId: string
 }
 
 export async function listMemories(db: Db, userId: string, projectId: string): Promise<MemoryView[]> {
-  await getOwnProject(db, userId, projectId);
-  const { data, error } = await db
+  const [, { data, error }] = await withCheck(getOwnProject(db, userId, projectId), db
     .from('memories')
     .select('id, instance_id, name, description, type, content, updated_at, agent:agent_instances!memories_instance_id_fkey(name)')
     .eq('project_id', projectId)
-    .order('updated_at', { ascending: false });
+    .order('updated_at', { ascending: false }));
   if (error) throw error;
   return data.map(({ agent, ...m }) => ({ ...m, agent_name: (agent as unknown as { name: string } | null)?.name ?? null }) as MemoryView);
 }

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { descendantFolderIds, UPLOAD_FOLDER_NAME } from '@/lib/file-tree';
 import { HttpError } from '@/lib/http';
 import type { Db } from '@/lib/supabase/admin';
-import { getOwnProject } from './projects';
+import { getOwnProject, withCheck } from './projects';
 
 const BUCKET = 'project-files';
 const NAME_CONFLICT = '這個資料夾已經有同名檔案';
@@ -67,11 +67,10 @@ async function removeObjects(db: Db, paths: string[]): Promise<void> {
 }
 
 export async function getProjectTree(db: Db, userId: string, projectId: string): Promise<ProjectTree> {
-  await getOwnProject(db, userId, projectId);
-  const [folders, filesResult] = await Promise.all([
+  const [, [folders, filesResult]] = await withCheck(getOwnProject(db, userId, projectId), Promise.all([
     loadFolders(db, projectId),
     db.from('project_files').select(FILE_COLUMNS).eq('project_id', projectId).order('name'),
-  ]);
+  ]));
   if (filesResult.error) throw filesResult.error;
   return { folders, files: filesResult.data as FileRow[] };
 }

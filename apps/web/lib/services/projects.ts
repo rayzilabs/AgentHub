@@ -57,6 +57,17 @@ export async function getOwnProject(db: Db, userId: string, id: string, notFound
   return data as ProjectRow;
 }
 
+/**
+ * 權限檢查與資料查詢同時送出，省一次來回。回來後先看檢查：沒有權限一律丟檢查的錯誤（404），
+ * 不會先露出查詢的結果或錯誤。查詢只能是唯讀的（不是擁有者也會執行）。
+ */
+export async function withCheck<C, T>(check: Promise<C>, query: PromiseLike<T>): Promise<[C, T]> {
+  const [checked, queried] = await Promise.allSettled([check, query]);
+  if (checked.status === 'rejected') throw checked.reason;
+  if (queried.status === 'rejected') throw queried.reason;
+  return [checked.value, queried.value];
+}
+
 const PROBLEM_TEXT = {
   not_member: (org: string) => `你已不是「${org}」的成員`,
   unpublished: (org: string) => `這位顧問已從「${org}」下架`,
@@ -83,12 +94,11 @@ export async function assertConsultantsUsable(db: Db, projectId: string): Promis
 }
 
 export async function getProjectDetail(db: Db, userId: string, id: string): Promise<ProjectDetail> {
-  const project = await getOwnProject(db, userId, id);
-  const [agentsResult, threadsResult, problems] = await Promise.all([
+  const [project, [agentsResult, threadsResult, problems]] = await withCheck(getOwnProject(db, userId, id), Promise.all([
     db.from('agent_instances').select('id, name, description, role, template_id, skills, mcp_servers').eq('project_id', id).order('created_at'),
     db.from('threads').select(THREAD_COLUMNS).eq('project_id', id).order('created_at', { ascending: false }),
     instanceProblems(db, id),
-  ]);
+  ]));
   if (agentsResult.error) throw agentsResult.error;
   if (threadsResult.error) throw threadsResult.error;
   const agents = agentsResult.data

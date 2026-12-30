@@ -12,10 +12,31 @@ import type { Db } from '@/lib/supabase/admin';
 
 process.loadEnvFile(fileURLToPath(new URL('../../../.env', import.meta.url)));
 
-export function testDb(): Db {
+export function testDb(fetchImpl?: typeof fetch): Db {
   return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false },
+    ...(fetchImpl ? { global: { fetch: fetchImpl } } : {}),
   });
+}
+
+/**
+ * 數 Supabase 請求分幾波送出（rounds）：同一波裡的請求並行；前一波全部回來後才送出的算新的一波。
+ * 用來確認串行的查詢有沒有並行：波數就是使用者要等的來回次數。
+ */
+export function probedDb(): { db: Db; rounds: () => number; requests: () => number } {
+  let inFlight = 0;
+  let rounds = 0;
+  let requests = 0;
+  const probe: typeof fetch = async (input, init) => {
+    requests++;
+    if (inFlight++ === 0) rounds++;
+    try {
+      return await fetch(input, init);
+    } finally {
+      inFlight--;
+    }
+  };
+  return { db: testDb(probe), rounds: () => rounds, requests: () => requests };
 }
 
 /** 測試用的平台簽章私鑰（ES256，PEM） */

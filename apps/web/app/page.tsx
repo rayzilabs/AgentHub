@@ -2,8 +2,7 @@ import Link from 'next/link';
 import { TemplateCard } from '@/components/template-card';
 import { currentUser } from '@/lib/auth';
 import { domainTabs, filterByDomain, parseDomainParam } from '@/lib/domains';
-import { listMyOrgs } from '@/lib/services/orgs';
-import { listOrgTemplates, listPublishedTemplates } from '@/lib/services/templates';
+import { listMyOrgTemplates, listPublishedTemplates } from '@/lib/services/templates';
 import { adminDb } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
@@ -16,15 +15,11 @@ const STEPS = [
 
 export default async function Marketplace({ searchParams }: { searchParams: Promise<{ domain?: string | string[] }> }) {
   const db = adminDb();
-  const [user, templates, params] = await Promise.all([currentUser(), listPublishedTemplates(db), searchParams]);
+  // 組織區塊只等登入狀態，不等市集清單
+  const orgGroupsOfUser = currentUser().then((u) => (u ? listMyOrgTemplates(db, u.id) : []));
+  const [templates, params, orgGroups] = await Promise.all([listPublishedTemplates(db), searchParams, orgGroupsOfUser]);
   const filter = parseDomainParam(params.domain);
   const shown = filterByDomain(templates, filter);
-  const orgGroups = user
-    ? (await Promise.all((await listMyOrgs(db, user.id)).map(async (org) => ({
-        org,
-        templates: (await listOrgTemplates(db, user.id, org.id)).filter((t) => t.status === 'published'),
-      })))).filter((g) => g.templates.length > 0)
-    : [];
   return (
     <>
       <section className="pb-12 pt-12 sm:pb-16 sm:pt-20">

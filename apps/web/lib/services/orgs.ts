@@ -204,6 +204,14 @@ async function addMember(db: Db, orgId: string, userId: string, email: string): 
   return current as OrgMember;
 }
 
+/** 導覽列用：只要數量，不載入邀請清單（條件與 listMyInvitations 相同） */
+export async function countMyInvitations(db: Db, email: string): Promise<number> {
+  const { count, error } = await db.from('org_invitations').select('id', { count: 'exact', head: true })
+    .eq('email', normalizeEmail(email)).eq('status', 'invited').gt('expires_at', new Date().toISOString());
+  if (error) throw error;
+  return count ?? 0;
+}
+
 export async function listMyInvitations(db: Db, email: string): Promise<MyInvitation[]> {
   const { data, error } = await db.from('org_invitations')
     .select('id, org_id, invited_by, expires_at, org:organizations(name)')

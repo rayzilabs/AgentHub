@@ -6,7 +6,7 @@ import type { McpServer, TemplateInput, TemplatePatch } from '@/lib/schemas';
 import { parseSkillsZip, SkillZipError, type SkillMeta } from '@/lib/skills-zip';
 import type { Db } from '@/lib/supabase/admin';
 import { getToolboxSummaries, toolboxSkillNames, type ToolboxSummary } from './toolbox';
-import { getMembership, requireAdmin, requireMember, type OrgRole } from './orgs';
+import { getMembership, listMyOrgs, requireAdmin, requireMember, type MyOrg, type OrgRole } from './orgs';
 
 export type TemplateRow = {
   id: string;
@@ -113,6 +113,19 @@ export async function listOrgTemplates(db: Db, userId: string, orgId: string): P
   });
 }
 
+/** 市集的組織區塊：自己所在各組織已上架的範本，依組織分組；沒有範本的組織不列。查詢次數不隨組織數增加 */
+export async function listMyOrgTemplates(db: Db, userId: string): Promise<{ org: MyOrg; templates: PublicTemplate[] }[]> {
+  const orgs = await listMyOrgs(db, userId);
+  if (!orgs.length) return [];
+  const { data, error } = await db.from('agent_templates').select(PUBLIC_WITH_NAMES)
+    .in('org_id', orgs.map((o) => o.id)).eq('status', 'published').order('updated_at', { ascending: false });
+  if (error) throw error;
+  const templates = (await withToolbox(db, data.map(withNames))).map(toPublic);
+  return orgs
+    .map((org) => ({ org, templates: templates.filter((t) => t.org_id === org.id) }))
+    .filter((g) => g.templates.length > 0);
+}
+
 /** 自己建的範本；組織範本在自己離開組織後就不再列出（只剩管理員能維護）。 */
 export async function listMyTemplates(db: Db, userId: string): Promise<TemplateRow[]> {
   const [{ data, error }, { data: memberships, error: memberError }] = await Promise.all([
@@ -133,12 +146,11 @@ export async function getTemplate(db: Db, id: string, viewerId: string | null): 
   const { data, error } = await db.from('agent_templates').select(WITH_NAMES).eq('id', id).maybeSingle();
   if (error) throw error;
   if (!data) throw new HttpError(404, NOT_FOUND);
-  const [row] = await withToolbox(db, [withNames(data)]);
-  let role: OrgRole | null = null;
-  if (row.org_id) {
-    role = viewerId ? await getMembership(db, viewerId, row.org_id) : null;
-    if (!role) throw new HttpError(404, NOT_FOUND);
-  }
+  const [[row], role] = await Promise.all([
+    withToolbox(db, [withNames(data)]),
+    data.org_id && viewerId ? getMembership(db, viewerId, data.org_id as string) : null,
+  ]);
+  if (row.org_id && !role) throw new HttpError(404, NOT_FOUND);
   if (canEdit(row, viewerId, role)) return row;
   if (row.status !== 'published') throw new HttpError(404, NOT_FOUND);
   return toPublic(row);
@@ -228,21 +240,22 @@ const isHosted = (s: McpServer) => s.transport === 'remote' && s.hosted === true
 
 /** 上架中的範本，每個平台代管 MCP 都要有已發布的版本（否則市集上看得到、卻租用不了） */
 async function assertHostedPublished(db: Db, id: string, servers: McpServer[]): Promise<void> {
-  for (const s of servers.filter(isHosted)) {
-    if (!(await publishedVersionCount(db, id, s.name))) throw new HttpError(400, `MCP「${s.name}」還沒有已發布的版本`);
-  }
+  const missing = await Promise.all(servers.filter(isHosted).map(async (s) => ((await publishedVersionCount(db, id, s.name)) ? null : s.name)));
+  const name = missing.find(Boolean);
+  if (name) throw new HttpError(400, `MCP「${name}」還沒有已發布的版本`);
 }
 
 /** 改名、移除或改連線方式會讓既有版本、金鑰與 Sprite 在頁面上消失（仍佔名額）；要先下架所有版本 */
 async function assertNoOrphanedVersions(db: Db, id: string, saved: McpServer[], next: McpServer[]): Promise<void> {
   const kept = new Set(next.filter(isHosted).map((s) => s.name));
-  for (const s of saved.filter(isHosted)) {
-    if (kept.has(s.name)) continue;
+  const orphaned = await Promise.all(saved.filter((s) => isHosted(s) && !kept.has(s.name)).map(async (s) => {
     const { count, error } = await db.from('hosted_mcp_versions').select('id', { count: 'exact', head: true })
       .eq('template_id', id).eq('mcp_name', s.name).neq('status', 'retired');
     if (error) throw error;
-    if (count) throw new HttpError(400, `MCP「${s.name}」還有未下架的版本，請先在代管區塊下架所有版本，再改名、移除或改連線方式`);
-  }
+    return count ? s.name : null;
+  }));
+  const name = orphaned.find(Boolean);
+  if (name) throw new HttpError(400, `MCP「${name}」還有未下架的版本，請先在代管區塊下架所有版本，再改名、移除或改連線方式`);
 }
 
 export async function updateTemplate(db: Db, userId: string, id: string, patch: TemplatePatch): Promise<TemplateRow> {

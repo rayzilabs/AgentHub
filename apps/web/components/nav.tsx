@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { signOut } from '@/app/login/actions';
 import { currentUser } from '@/lib/auth';
-import { listMyInvitations } from '@/lib/services/orgs';
+import { countMyInvitations } from '@/lib/services/orgs';
 import { adminDb } from '@/lib/supabase/admin';
 import { NavLinks } from './nav-links';
 import { ThemeToggle } from './theme-toggle';
@@ -11,7 +11,7 @@ export async function Nav() {
   let pending = 0;
   if (user) {
     try {
-      pending = (await listMyInvitations(adminDb(), user.email ?? '')).length;
+      pending = await countMyInvitations(adminDb(), user.email ?? '');
     } catch (e) {
       console.error('[nav]', e);
     }
