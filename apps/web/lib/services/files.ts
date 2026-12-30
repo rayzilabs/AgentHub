@@ -35,6 +35,10 @@ const FOLDER_COLUMNS = 'id, parent_id, name';
 
 const isUniqueViolation = (e: { code?: string } | null) => e?.code === '23505';
 
+function assertFolderIn(folders: FolderRow[], id: string): void {
+  if (!folders.some((f) => f.id === id)) throw new HttpError(404, '找不到這個資料夾');
+}
+
 async function loadFolders(db: Db, projectId: string): Promise<FolderRow[]> {
   const { data, error } = await db.from('project_folders').select(FOLDER_COLUMNS).eq('project_id', projectId).order('name');
   if (error) throw error;
@@ -164,12 +168,12 @@ export async function updateFolder(
 ): Promise<FolderRow> {
   await getOwnProject(db, userId, projectId);
   const folders = await loadFolders(db, projectId);
-  if (!folders.some((f) => f.id === folderId)) throw new HttpError(404, '找不到這個資料夾');
+  assertFolderIn(folders, folderId);
   const patch: Record<string, string | null> = {};
   if (input.name !== undefined) patch.name = input.name;
   if (input.parentId !== undefined) {
     if (input.parentId !== null) {
-      if (!folders.some((f) => f.id === input.parentId)) throw new HttpError(404, '找不到這個資料夾');
+      assertFolderIn(folders, input.parentId);
       if (descendantFolderIds(folders, folderId).includes(input.parentId)) throw new HttpError(400, '不能把資料夾搬進自己裡面');
     }
     patch.parent_id = input.parentId;
@@ -204,7 +208,7 @@ export async function collectFileIds(db: Db, projectId: string, folderIds: strin
 export async function deleteFolder(db: Db, userId: string, projectId: string, folderId: string): Promise<void> {
   await getOwnProject(db, userId, projectId);
   const folders = await loadFolders(db, projectId);
-  if (!folders.some((f) => f.id === folderId)) throw new HttpError(404, '找不到這個資料夾');
+  assertFolderIn(folders, folderId);
   // 先刪物件再刪資料列（理由同 deleteFile）
   await removeObjects(db, (await collectFileIds(db, projectId, descendantFolderIds(folders, folderId))).map((id) => storagePath(projectId, id)));
   const { error: delError } = await db.from('project_folders').delete().eq('id', folderId).eq('project_id', projectId);

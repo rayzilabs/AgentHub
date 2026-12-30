@@ -108,14 +108,15 @@ export function FileBrowser({ projectId, title = '專案資料' }: { projectId: 
     });
     setUploading(false);
   };
+  const pathOf = (t: Target) => `${base}/${t.kind === 'file' ? 'files' : 'folders'}/${t.id}`;
   const createFolder = (name: string, parentId: string | null) => run(async () => {
     const row = await api<{ id: string }>(`${base}/folders`, { method: 'POST', json: { name, parentId } });
     reveal(parentId);
     setFlash(row.id);
   });
-  const rename = (t: Target, name: string) => run(() => api(`${base}/${t.kind === 'file' ? 'files' : 'folders'}/${t.id}`, { method: 'PATCH', json: { name } }));
+  const rename = (t: Target, name: string) => run(() => api(pathOf(t), { method: 'PATCH', json: { name } }));
   const move = (t: Target, dest: string) => run(async () => {
-    await api(`${base}/${t.kind === 'file' ? 'files' : 'folders'}/${t.id}`,
+    await api(pathOf(t),
       { method: 'PATCH', json: t.kind === 'file' ? { folderId: dest } : { parentId: dest || null } });
     reveal(dest || null);
     setFlash(t.id);
@@ -123,7 +124,7 @@ export function FileBrowser({ projectId, title = '專案資料' }: { projectId: 
   const remove = (t: Target, name: string) => {
     setEditing(null);
     const msg = t.kind === 'file' ? `確定要刪除「${name}」？刪除後無法復原。` : `確定要刪除「${name}」和裡面所有檔案？刪除後無法復原。`;
-    if (window.confirm(msg)) void run(() => api(`${base}/${t.kind === 'file' ? 'files' : 'folders'}/${t.id}`, { method: 'DELETE' }));
+    if (window.confirm(msg)) void run(() => api(pathOf(t), { method: 'DELETE' }));
   };
   const download = async (f: FileRow) => {
     setEditing(null);
