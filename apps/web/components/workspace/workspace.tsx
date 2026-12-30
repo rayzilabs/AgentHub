@@ -43,16 +43,16 @@ export function Workspace({ initial }: { initial: ProjectDetail }) {
   }, [project.id]);
 
   useEffect(() => {
-    if (project.sprite_status !== 'provisioning') return;
+    if (project.machine_status !== 'provisioning') return;
     const timer = setInterval(() => { void reload(); }, 3000);
     return () => clearInterval(timer);
-  }, [project.sprite_status, reload]);
+  }, [project.machine_status, reload]);
 
   useEffect(() => {
-    if (project.sprite_status !== 'provisioning') return;
+    if (project.machine_status !== 'provisioning') return;
     const timer = setTimeout(() => setStalled(true), STALLED_MS);
     return () => clearTimeout(timer);
-  }, [project.sprite_status, provisionRun]);
+  }, [project.machine_status, provisionRun]);
 
   const consultants = agents.filter((a) => a.role === 'consultant');
   const colorOf = (id: string) => consultantColor(Math.max(0, consultants.findIndex((a) => a.id === id)));
@@ -110,7 +110,7 @@ export function Workspace({ initial }: { initial: ProjectDetail }) {
         {/* 標題與環境狀態：手機也永遠看得到 */}
         <div>
           <h1 className="font-display text-2xl font-bold">{project.name}</h1>
-          {project.sprite_status === 'provisioning' && (
+          {project.machine_status === 'provisioning' && (
             <div role="status" className="notice notice-info mt-3">
               <p className="flex items-center gap-2 font-medium"><span className="dot-busy" aria-hidden />正在準備 agent 的工作電腦，約需一分鐘</p>
               <p className="mt-1 text-muted">準備好之後就能送出訊息，這段時間可以先上傳資料。</p>
@@ -122,10 +122,10 @@ export function Workspace({ initial }: { initial: ProjectDetail }) {
               )}
             </div>
           )}
-          {project.sprite_status === 'error' && (
+          {project.machine_status === 'error' && (
             <div role="alert" className="notice notice-error mt-3">
               <p className="font-medium">工作電腦準備失敗</p>
-              <p className="mt-1 text-ink">{project.sprite_error}</p>
+              <p className="mt-1 text-ink">{project.machine_error}</p>
               <button onClick={retry} className="btn btn-secondary btn-sm mt-2">重新準備</button>
             </div>
           )}
@@ -159,7 +159,7 @@ export function Workspace({ initial }: { initial: ProjectDetail }) {
             <Link href="/" className="btn btn-primary mt-4">到市集挑顧問</Link>
           </div>
         ) : threadId ? (
-          <Chat key={threadId} threadId={threadId} ready={project.sprite_status === 'ready'} speaker={speaker} speakerColor={speakerColor} hasManager={hasManager} colorOf={colorOf} onSettled={() => setMemoryTick((n) => n + 1)} />
+          <Chat key={threadId} threadId={threadId} ready={project.machine_status === 'ready'} speaker={speaker} speakerColor={speakerColor} hasManager={hasManager} colorOf={colorOf} onSettled={() => setMemoryTick((n) => n + 1)} />
         ) : (
           <div className="panel p-6">
             <p className="text-xl font-semibold">還沒有對話</p>

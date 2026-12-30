@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import { HttpError } from '@/lib/http';
 import {
-  createProject, deleteOwnProject, getOwnProject, getProjectDetail, hireAgent, listProjects, setSpriteState,
+  createProject, deleteOwnProject, getOwnProject, getProjectDetail, hireAgent, listProjects, setMachineState,
 } from '@/lib/services/projects';
 import { completeUpload, createUploadUrl } from '@/lib/services/files';
 import { createTemplate, publishTemplate } from '@/lib/services/templates';
@@ -54,7 +54,7 @@ describe('projects service', () => {
     const owner = await seedUser(db);
     const other = await seedUser(db);
     const p = await createProject(db, owner.id, '新產品上市');
-    expect(p.sprite_status).toBe('provisioning');
+    expect(p.machine_status).toBe('provisioning');
     expect((await listProjects(db, owner.id)).map((x) => x.id)).toEqual([p.id]);
     expect(await listProjects(db, other.id)).toEqual([]);
     await expectStatus(getOwnProject(db, other.id, p.id), 404, '找不到這個專案');
@@ -62,11 +62,17 @@ describe('projects service', () => {
     await expectStatus(deleteOwnProject(db, other.id, p.id), 404);
   });
 
-  it('setSpriteState 更新狀態；刪除專案回傳被刪的資料', async () => {
+  it('setMachineState 更新機器狀態（通行證只寫不讀）；刪除專案回傳被刪的資料', async () => {
     const owner = await seedUser(db);
     const p = await createProject(db, owner.id, 'p');
-    await setSpriteState(db, p.id, { sprite_status: 'ready', sprite_url: 'https://s.example' });
-    expect((await getOwnProject(db, owner.id, p.id)).sprite_url).toBe('https://s.example');
+    await setMachineState(db, p.id, { status: 'ready', name: 'sbx-1', url: 'https://s.example', token: 'tok' });
+    expect(await getOwnProject(db, owner.id, p.id)).toMatchObject({
+      machine_status: 'ready', machine_name: 'sbx-1', machine_url: 'https://s.example', machine_error: null,
+    });
+    expect(await getOwnProject(db, owner.id, p.id)).not.toHaveProperty('host_token');
+    expect((await db.from('projects').select('host_token').eq('id', p.id).single()).data).toEqual({ host_token: 'tok' });
+    await setMachineState(db, p.id, { status: 'error', error: '壞了' });
+    expect(await getOwnProject(db, owner.id, p.id)).toMatchObject({ machine_status: 'error', machine_error: '壞了', machine_url: 'https://s.example' });
     expect((await deleteOwnProject(db, owner.id, p.id)).id).toBe(p.id);
     await expectStatus(getOwnProject(db, owner.id, p.id), 404);
   });

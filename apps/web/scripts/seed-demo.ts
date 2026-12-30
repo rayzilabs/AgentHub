@@ -56,11 +56,11 @@ const detail = await projects.getProjectDetail(db, demoUserId, project.id);
 for (const id of templateIds) {
   if (!detail.agents.some((a) => a.template_id === id)) await projects.hireAgent(db, demoUserId, project.id, id, {});
 }
-if (project.sprite_status !== 'ready') {
+if (project.machine_status !== 'ready') {
   console.log('正在準備 Demo 專案的 agent 環境…');
   await provisionProject(db, project.id);
 }
 const final = await projects.getOwnProject(db, demoUserId, project.id);
-console.log(`Demo 專案狀態：${final.sprite_status}${final.sprite_error ? `（${final.sprite_error}）` : ''}`);
+console.log(`Demo 專案狀態：${final.machine_status}${final.machine_error ? `（${final.machine_error}）` : ''}`);
 console.log('Demo 帳號：creator@demo.agenthub.app、demo@demo.agenthub.app');
 if (generated) console.log(`Demo 密碼（只顯示這一次）：${password}`);

@@ -25,7 +25,7 @@ export async function stopThreadRun(
   const { project } = await getOwnThread(db, userId, threadId);
   const runId = await runningRunId(db, threadId);
   if (!runId) return;
-  const m = project.sprite_url ? await loadProjectMachine(db, project.id) : null;
+  const m = project.machine_url ? await loadProjectMachine(db, project.id) : null;
   let answer = m ? await ask(m, runId, await runtimeAccessToken(db, project.id)) : 'gone';
   // runtime 沒回答：機器整台不見時 run 也不在了，不必要使用者一直重試
   if (answer === 'unknown' && m && (await confirmMachineGone(db, project.id, m, hosts))) answer = 'gone';

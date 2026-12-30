@@ -30,9 +30,9 @@ export default async function ProjectsPage() {
                 {/* 分隔線從文字開始，不貫穿左邊留白 */}
                 <span className="flex min-w-0 flex-1 items-center gap-4 border-b border-line/70 py-4 pr-5 group-last/row:border-b-0">
                   <span className="min-w-0 flex-1 text-xl font-medium [overflow-wrap:anywhere]">{p.name}</span>
-                  <span className={`chip shrink-0 ${p.sprite_status === 'error' ? 'chip-seal' : p.sprite_status === 'provisioning' ? 'chip-brand' : 'chip-sage'}`}>
-                    {p.sprite_status === 'provisioning' && <span className="dot-busy" aria-hidden />}
-                    {STATUS[p.sprite_status]}
+                  <span className={`chip shrink-0 ${p.machine_status === 'error' ? 'chip-seal' : p.machine_status === 'provisioning' ? 'chip-brand' : 'chip-sage'}`}>
+                    {p.machine_status === 'provisioning' && <span className="dot-busy" aria-hidden />}
+                    {STATUS[p.machine_status]}
                   </span>
                   <Chevron />
                 </span>

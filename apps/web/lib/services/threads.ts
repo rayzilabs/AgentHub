@@ -83,7 +83,7 @@ export async function getThreadMessages(db: Db, userId: string, threadId: string
   if (run.status === 'running') {
     // 直接問 runtime：程序被砍或重啟時，它會明確說不知道這個 run，不必等到 20 分鐘。
     // 通行證不在專案資料裡（不送到瀏覽器），另外讀機器
-    const m = project.sprite_url ? await loadProjectMachine(db, project.id) : null;
+    const m = project.machine_url ? await loadProjectMachine(db, project.id) : null;
     if (m && (await checkRun(m, run.id, project.id)) === 'gone') {
       if (await markRunInterrupted(db, run.id)) return { ...base, running: false, runStatus: 'failed', error: INTERRUPTED_ERROR };
       // 沒改到：問的空檔裡 runtime 剛好寫完結果才回答「不在」，照實際結果回答

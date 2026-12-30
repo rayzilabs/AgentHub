@@ -4,7 +4,7 @@ import { hostFor, projectMachine, sleepSoon } from '@/lib/hosts';
 import { errorText } from '@/lib/hosts/sprite';
 import type { HostName, Machine, RuntimeHost } from '@/lib/hosts/types';
 import { HttpError } from '@/lib/http';
-import { setSpriteState } from '@/lib/services/projects';
+import { setMachineState } from '@/lib/services/projects';
 import type { Db } from '@/lib/supabase/admin';
 
 export const RUNTIME_OBJECT = 'main.js';
@@ -167,7 +167,7 @@ export function sandboxSetupScript(base: string, host: HostName): string {
 
 /** 機器整台不見：標成錯誤，專案頁的「重新建立環境」會建新的一台 */
 export async function markRuntimeGone(db: Db, projectId: string): Promise<void> {
-  await setSpriteState(db, projectId, { sprite_status: 'error', sprite_error: RUNTIME_GONE });
+  await setMachineState(db, projectId, { status: 'error', error: RUNTIME_GONE });
 }
 
 /** 下載 runtime 與跑佈建腳本可能超過 E2B SDK 預設的 60 秒 */
@@ -262,7 +262,7 @@ export async function bringUpProject(
 
 export async function provisionProject(db: Db, projectId: string, hosts: (n: HostName) => RuntimeHost = hostFor): Promise<void> {
   try {
-    await setSpriteState(db, projectId, { sprite_status: 'provisioning', sprite_error: null });
+    await setMachineState(db, projectId, { status: 'provisioning', error: null });
     const { data: row, error } = await db.from('projects').select('host, sprite_name, sprite_url, host_token').eq('id', projectId).single();
     if (error) throw error;
     const host = hosts(row.host as HostName);
@@ -271,12 +271,12 @@ export async function provisionProject(db: Db, projectId: string, hosts: (n: Hos
     await bringUpProject(db, host, projectId, {
       existing: existing && (await host.status(existing)) !== 'gone' ? existing : null,
       // 建好就寫回：之後的步驟失敗時，刪除專案或重新建立都找得到這台
-      created: (m) => setSpriteState(db, projectId, { sprite_name: m.name, sprite_url: m.url, host_token: m.token }),
+      created: (m) => setMachineState(db, projectId, { name: m.name, url: m.url, token: m.token }),
     });
-    await setSpriteState(db, projectId, { sprite_status: 'ready' });
+    await setMachineState(db, projectId, { status: 'ready' });
   } catch (e) {
     console.error('[provision]', projectId, e);
-    await setSpriteState(db, projectId, { sprite_status: 'error', sprite_error: errorText(e) }).catch(() => undefined);
+    await setMachineState(db, projectId, { status: 'error', error: errorText(e) }).catch(() => undefined);
   }
 }
 

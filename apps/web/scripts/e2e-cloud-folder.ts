@@ -104,9 +104,9 @@ try {
   projectId = project.id;
   const start = Date.now();
   for (let i = 0; ; i++) {
-    const d = await call<{ project: { sprite_status: string; sprite_error: string | null } }>(`/api/projects/${projectId}`);
-    if (d.project.sprite_status === 'ready') break;
-    if (d.project.sprite_status === 'error') throw new Error(`環境準備失敗：${d.project.sprite_error}`);
+    const d = await call<{ project: { machine_status: string; machine_error: string | null } }>(`/api/projects/${projectId}`);
+    if (d.project.machine_status === 'ready') break;
+    if (d.project.machine_status === 'error') throw new Error(`環境準備失敗：${d.project.machine_error}`);
     if (i > 100) throw new Error('環境準備逾時');
     await new Promise((r) => setTimeout(r, 3000));
   }

@@ -8,10 +8,10 @@ export type ProjectRow = {
   id: string;
   owner_id: string;
   name: string;
-  sprite_name: string | null;
-  sprite_url: string | null;
-  sprite_status: 'provisioning' | 'ready' | 'error';
-  sprite_error: string | null;
+  machine_name: string | null;
+  machine_url: string | null;
+  machine_status: 'provisioning' | 'ready' | 'error';
+  machine_error: string | null;
   host: HostName;
   created_at: string;
 };
@@ -32,7 +32,8 @@ export type ThreadRow = { id: string; project_id: string; title: string; created
 
 export type ProjectDetail = { project: ProjectRow; agents: AgentSummary[]; threads: ThreadRow[] };
 
-export const PROJECT_COLUMNS = 'id, owner_id, name, sprite_name, sprite_url, sprite_status, sprite_error, host, created_at';
+// 資料表欄位沿用最早的 sprite_* 命名（不限 Sprite，E2B 也用）；讀出時改叫 machine_*，其他地方只看這組名稱
+export const PROJECT_COLUMNS = 'id, owner_id, name, machine_name:sprite_name, machine_url:sprite_url, machine_status:sprite_status, machine_error:sprite_error, host, created_at';
 export const THREAD_COLUMNS = 'id, project_id, title, created_at';
 
 export async function listProjects(db: Db, userId: string): Promise<ProjectRow[]> {
@@ -99,13 +100,20 @@ export async function getProjectDetail(db: Db, userId: string, id: string): Prom
   return { project, agents, threads: threadsResult.data as ThreadRow[] };
 }
 
-export async function setSpriteState(
-  db: Db,
-  id: string,
-  // host_token 只寫不讀：ProjectRow 不含它，不會送到瀏覽器
-  patch: Partial<Pick<ProjectRow, 'sprite_name' | 'sprite_url' | 'sprite_status' | 'sprite_error'> & { host_token: string | null }>,
-): Promise<void> {
-  const { error } = await db.from('projects').update(patch).eq('id', id);
+export type MachineState = {
+  status?: ProjectRow['machine_status'];
+  error?: string | null;
+  name?: string | null;
+  url?: string | null;
+  /** 流量通行證只寫不讀：ProjectRow 不含它，不會送到瀏覽器 */
+  token?: string | null;
+};
+
+export async function setMachineState(db: Db, id: string, state: MachineState): Promise<void> {
+  // 沒給的欄位是 undefined，送出時會被略過
+  const { error } = await db.from('projects').update({
+    sprite_status: state.status, sprite_error: state.error, sprite_name: state.name, sprite_url: state.url, host_token: state.token,
+  }).eq('id', id);
   if (error) throw error;
 }
 
