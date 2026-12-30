@@ -2,6 +2,7 @@
 
 import type { UIMessage } from 'ai';
 import { motion } from 'motion/react';
+import { memo } from 'react';
 import { Markdown } from '@/components/markdown';
 import { Avatar } from '@/components/ui/avatar';
 import { FileCards } from '@/components/files/file-card';
@@ -25,7 +26,8 @@ function UserBubble({ text, animateIn }: { text: string; animateIn: boolean }) {
   );
 }
 
-export function MessageView({ message, speaker, speakerColor, colorOf, animateIn, live }: {
+/** 串流時只有最後一則訊息會變（AI SDK 只換掉它的物件），前面的訊息不重新渲染 */
+export const MessageView = memo(function MessageView({ message, speaker, speakerColor, colorOf, animateIn, live }: {
   message: UIMessage;
   speaker: string;
   speakerColor: string;
@@ -92,4 +94,4 @@ export function MessageView({ message, speaker, speakerColor, colorOf, animateIn
       )}
     </motion.div>
   );
-}
+});

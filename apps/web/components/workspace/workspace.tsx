@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Chevron } from '@/components/chevron';
 import { Avatar, MANAGER_COLOR } from '@/components/ui/avatar';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
@@ -54,10 +54,11 @@ export function Workspace({ initial }: { initial: ProjectDetail }) {
     return () => clearTimeout(timer);
   }, [project.machine_status, provisionRun]);
 
-  const consultants = agents.filter((a) => a.role === 'consultant');
-  const colorOf = (id: string) => consultantColor(Math.max(0, consultants.findIndex((a) => a.id === id)));
+  const consultants = useMemo(() => agents.filter((a) => a.role === 'consultant'), [agents]);
+  // 傳給每則訊息：參照不變，訊息才不會因為這裡重新渲染而全部重畫
+  const colorOf = useCallback((id: string) => consultantColor(Math.max(0, consultants.findIndex((a) => a.id === id))), [consultants]);
   // 回答的人只看可用的顧問（runtime 只剩一位可用時走單一顧問模式）；都不可用時維持原樣，由伺服器回 409
-  const usable = agents.filter((a) => a.role === 'consultant' && !a.unavailable);
+  const usable = consultants.filter((a) => !a.unavailable);
   const answering = usable.length > 0 ? usable : consultants;
   const hasManager = answering.length > 1;
   const speaker = hasManager ? '主管' : answering[0]?.name ?? '顧問';

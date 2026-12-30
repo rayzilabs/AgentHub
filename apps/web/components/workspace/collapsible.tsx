@@ -16,6 +16,7 @@ export function Collapsible({ children }: { children: ReactNode }) {
   const id = useId();
   const reduce = useReducedMotion();
 
+  // 內容變動時高度跟著變，ResizeObserver 會通知，不必每次重新渲染都重建、重讀高度
   useLayoutEffect(() => {
     const el = inner.current;
     if (!el) return;
@@ -24,7 +25,7 @@ export function Collapsible({ children }: { children: ReactNode }) {
     const ro = new ResizeObserver(check);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [children]);
+  }, []);
 
   const clamped = overflows && !open;
   return (
