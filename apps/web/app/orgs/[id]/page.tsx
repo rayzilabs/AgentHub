@@ -1,3 +1,4 @@
+import type { IdCtx } from '@/lib/http';
 import { BackLink } from '@/components/back-link';
 import { InviteForm } from '@/components/orgs/invite-form';
 import { MemberList } from '@/components/orgs/member-list';
@@ -10,7 +11,7 @@ import { adminDb } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
 
-export default async function OrgPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function OrgPage({ params }: IdCtx) {
   const { id } = await params;
   const user = await requirePageUser(`/orgs/${id}`);
   const db = adminDb();

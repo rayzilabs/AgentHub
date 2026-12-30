@@ -1,17 +1,16 @@
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth';
-import { HttpError, readJson, route } from '@/lib/http';
+import { HttpError, readJson, route, type IdCtx } from '@/lib/http';
 import { deleteMemory, listMemories, updateMemory } from '@/lib/services/threads';
 import { adminDb } from '@/lib/supabase/admin';
 
-type Ctx = { params: Promise<{ id: string }> };
 
-export const GET = route(async (req: Request, { params }: Ctx) => {
+export const GET = route(async (req: Request, { params }: IdCtx) => {
   const user = await requireUser(req);
   return listMemories(adminDb(), user.id, (await params).id);
 });
 
-export const PATCH = route(async (req: Request, { params }: Ctx) => {
+export const PATCH = route(async (req: Request, { params }: IdCtx) => {
   const user = await requireUser(req);
   const { id, ...patch } = await readJson(req, z.object({
     id: z.uuid(),
@@ -23,7 +22,7 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   return { ok: true };
 });
 
-export const DELETE = route(async (req: Request, { params }: Ctx) => {
+export const DELETE = route(async (req: Request, { params }: IdCtx) => {
   const user = await requireUser(req);
   const memoryId = new URL(req.url).searchParams.get('id');
   if (!memoryId) throw new HttpError(400, '缺少記憶 id');

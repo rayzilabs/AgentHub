@@ -1,11 +1,11 @@
 import { env } from '@/lib/env';
-import { HttpError, route } from '@/lib/http';
+import { HttpError, route, type RouteCtx } from '@/lib/http';
 import { describeRequest } from '@/lib/model-diagnostics';
 import { requireProjectToken } from '@/lib/platform-tokens';
 
 export const maxDuration = 300;
 
-type Ctx = { params: Promise<{ path: string[] }> };
+type Ctx = RouteCtx<{ path: string[] }>;
 
 const MODEL_PATH = /^models\/[\w.-]+:(generateContent|streamGenerateContent|countTokens)$/;
 

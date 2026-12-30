@@ -1,3 +1,4 @@
+import type { IdCtx } from '@/lib/http';
 import { BackLink } from '@/components/back-link';
 import { TemplateEditor } from '@/components/template-editor';
 import { orNotFound, requirePageUser } from '@/lib/page-guards';
@@ -8,7 +9,7 @@ import { adminDb } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
 
-export default async function EditTemplatePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EditTemplatePage({ params }: IdCtx) {
   const { id } = await params;
   const user = await requirePageUser(`/creator/${id}`);
   const [template, toolbox] = await Promise.all([

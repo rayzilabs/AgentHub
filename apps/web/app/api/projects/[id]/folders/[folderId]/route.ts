@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth';
-import { readJson, route } from '@/lib/http';
+import { readJson, route, type RouteCtx } from '@/lib/http';
 import { deleteFolder, entryName, updateFolder } from '@/lib/services/files';
 import { adminDb } from '@/lib/supabase/admin';
 
-type Ctx = { params: Promise<{ id: string; folderId: string }> };
+type Ctx = RouteCtx<{ id: string; folderId: string }>;
 
 const idParam = z.string().uuid('資料夾編號格式錯誤');
 // parentId 為 null 代表搬到最上層，與「沒給」不同，所以用 undefined 判斷

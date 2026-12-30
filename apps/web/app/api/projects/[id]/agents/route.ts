@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth';
-import { readJson, route } from '@/lib/http';
+import { readJson, route, type IdCtx } from '@/lib/http';
 import { hireAgent } from '@/lib/services/projects';
 import { adminDb } from '@/lib/supabase/admin';
 
@@ -9,7 +9,7 @@ const Body = z.object({
   secrets: z.record(z.string(), z.record(z.string(), z.string())).default({}),
 });
 
-export const POST = route(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
+export const POST = route(async (req: Request, { params }: IdCtx) => {
   const user = await requireUser(req);
   const body = await readJson(req, Body);
   const instanceId = await hireAgent(adminDb(), user.id, (await params).id, body.template_id, body.secrets);

@@ -1,13 +1,13 @@
 import { env } from '@/lib/env';
 import { hostFor } from '@/lib/hosts';
-import { route } from '@/lib/http';
+import { route, type RouteCtx } from '@/lib/http';
 import { bearerToken, requireProjectToken, signCreatorToken } from '@/lib/platform-tokens';
 import { forwardToCreator, keepHostedAlive, recordUsage, resolveRemoteTarget, toolCallName } from '@/lib/services/remote-mcp';
 import { adminDb } from '@/lib/supabase/admin';
 
 export const maxDuration = 300;
 
-type Ctx = { params: Promise<{ instanceId: string; name: string }> };
+type Ctx = RouteCtx<{ instanceId: string; name: string }>;
 
 async function handle(req: Request, { params }: Ctx): Promise<Response> {
   const { instanceId, name } = await params;

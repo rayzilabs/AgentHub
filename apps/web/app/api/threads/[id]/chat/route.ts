@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth';
-import { HttpError, readJson, route, upstreamHeaders } from '@/lib/http';
+import { HttpError, readJson, route, upstreamHeaders, type IdCtx } from '@/lib/http';
 import { MessageTextSchema } from '@/lib/schemas';
 import { forwardToRuntime } from '@/lib/services/run-control';
 import { getOwnThread } from '@/lib/services/threads';
@@ -8,7 +8,7 @@ import { adminDb } from '@/lib/supabase/admin';
 
 export const maxDuration = 300;
 
-export const POST = route(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
+export const POST = route(async (req: Request, { params }: IdCtx) => {
   const user = await requireUser(req);
   const threadId = (await params).id;
   const { project } = await getOwnThread(adminDb(), user.id, threadId);

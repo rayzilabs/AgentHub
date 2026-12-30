@@ -1,10 +1,10 @@
 import { requireUser } from '@/lib/auth';
-import { readJson, route } from '@/lib/http';
+import { readJson, route, type RouteCtx } from '@/lib/http';
 import { MemberPatchSchema } from '@/lib/schemas';
 import { removeMember, setMemberRole } from '@/lib/services/orgs';
 import { adminDb } from '@/lib/supabase/admin';
 
-type Ctx = { params: Promise<{ id: string; userId: string }> };
+type Ctx = RouteCtx<{ id: string; userId: string }>;
 
 export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const user = await requireUser(req);

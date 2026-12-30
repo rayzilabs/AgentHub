@@ -6,6 +6,10 @@ export class HttpError extends Error {
   }
 }
 
+/** Next.js 動態路由的 ctx；最常見的只有 id */
+export type RouteCtx<P> = { params: Promise<P> };
+export type IdCtx = RouteCtx<{ id: string }>;
+
 export function route<C>(handler: (req: Request, ctx: C) => Promise<unknown>) {
   return async (req: Request, ctx: C): Promise<Response> => {
     try {

@@ -1,3 +1,4 @@
+import type { IdCtx } from '@/lib/http';
 import { BackLink } from '@/components/back-link';
 import { Workspace } from '@/components/workspace/workspace';
 import { orNotFound, requirePageUser } from '@/lib/page-guards';
@@ -6,7 +7,7 @@ import { adminDb } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ProjectPage({ params }: IdCtx) {
   const { id } = await params;
   const user = await requirePageUser(`/projects/${id}`);
   const initial = await orNotFound(getProjectDetail(adminDb(), user.id, id));

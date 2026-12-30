@@ -1,3 +1,4 @@
+import type { IdCtx } from '@/lib/http';
 import Link from 'next/link';
 import { BackLink } from '@/components/back-link';
 import { HireForm } from '@/components/hire-form';
@@ -10,7 +11,7 @@ import { adminDb } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
 
-export default async function TemplatePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function TemplatePage({ params }: IdCtx) {
   const { id } = await params;
   const user = await currentUser();
   const [template, projects] = await Promise.all([

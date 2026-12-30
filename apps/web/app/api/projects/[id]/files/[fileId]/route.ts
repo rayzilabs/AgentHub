@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth';
-import { readJson, route } from '@/lib/http';
+import { readJson, route, type RouteCtx } from '@/lib/http';
 import { deleteFile, entryName, updateFile } from '@/lib/services/files';
 import { adminDb } from '@/lib/supabase/admin';
 
-type Ctx = { params: Promise<{ id: string; fileId: string }> };
+type Ctx = RouteCtx<{ id: string; fileId: string }>;
 
 const idParam = z.string().uuid('檔案編號格式錯誤');
 const patchBody = z

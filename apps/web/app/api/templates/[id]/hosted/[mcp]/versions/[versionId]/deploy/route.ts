@@ -1,13 +1,13 @@
 import { after } from 'next/server';
 import { requireUser } from '@/lib/auth';
 import { createHostedOps } from '@/lib/hosted-runtime';
-import { route } from '@/lib/http';
+import { route, type RouteCtx } from '@/lib/http';
 import { getVersion, publicVersion, startDeploy, syncVersion } from '@/lib/services/hosted-mcp';
 import { adminDb } from '@/lib/supabase/admin';
 
 export const maxDuration = 300;
 
-type Ctx = { params: Promise<{ id: string; mcp: string; versionId: string }> };
+type Ctx = RouteCtx<{ id: string; mcp: string; versionId: string }>;
 
 export const POST = route(async (req: Request, { params }: Ctx) => {
   const user = await requireUser(req);

@@ -1,9 +1,9 @@
 import { requireUser } from '@/lib/auth';
-import { route } from '@/lib/http';
+import { route, type RouteCtx } from '@/lib/http';
 import { createVersion, listVersions, publicVersion } from '@/lib/services/hosted-mcp';
 import { adminDb } from '@/lib/supabase/admin';
 
-type Ctx = { params: Promise<{ id: string; mcp: string }> };
+type Ctx = RouteCtx<{ id: string; mcp: string }>;
 
 export const GET = route(async (req: Request, { params }: Ctx) => {
   const user = await requireUser(req);
