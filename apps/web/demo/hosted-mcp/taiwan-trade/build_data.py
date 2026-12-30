@@ -6,6 +6,7 @@
 import hashlib
 import json
 import os
+import re
 import sys
 from email.utils import parsedate_to_datetime
 
@@ -37,6 +38,11 @@ def _parse(name, body, min_rows):
     if not rows or rows[0] != HEADERS[name]:
         raise BuildError(f"{name}：欄位和預期不同，關務署可能改了格式。收到：{rows[0] if rows else '空檔'}")
     data = rows[1:]
+    for i, r in enumerate(data, start=2):
+        if len(r) != len(HEADERS[name]):
+            raise BuildError(f"{name}：第 {i} 列有 {len(r)} 欄（應為 {len(HEADERS[name])} 欄），可能下載不完整或格式改了：{r[:2]}")
+        if name == "tariff" and not re.fullmatch(r"\d{11}", r[0].strip()):
+            raise BuildError(f"tariff：第 {i} 列的號列 {r[0]!r} 不是 11 碼數字")
     if len(data) < min_rows:
         raise BuildError(f"{name}：筆數只有 {len(data)}（至少要 {min_rows}），可能下載不完整")
     return data

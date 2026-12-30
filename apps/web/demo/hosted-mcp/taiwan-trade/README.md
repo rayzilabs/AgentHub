@@ -5,13 +5,13 @@
 | 工具 | 做什麼 | 資料 |
 |---|---|---|
 | `search_tariff(query, limit=20)` | 用中英文貨名關鍵字或號列前幾碼找候選號列（不含稅率） | 打包 |
-| `get_tariff(code, import_date="")` | 11 碼號列在某個進口日期的三欄稅率、第二欄各協定國稅率、統計單位、稽徵規定與輸入／輸出規定代號；套用修正表，`upcoming` 列之後才生效的分年稅率 | 打包＋修正表 |
+| `get_tariff(code, import_date="")` | 11 碼號列在某個進口日期的三欄稅率、第二欄各協定國稅率、統計單位、稽徵規定與輸入／輸出規定代號；套用修正表，`upcoming` 列之後才生效的分年稅率；早於稅則檔日期的進口日期不查（請到 GC411） | 打包＋修正表 |
 | `search_rulings(keyword="", code_prefix="", limit=10)` | 稅則預先審核案例全文搜尋，標出號列現在是否還存在 | 打包 |
 | `get_trade_rules(code, on_date="")` | 號列在某日的輸入／輸出規定代號，附說明、主管機關、實施日期 | 即時 |
 | `explain_trade_codes(codes, direction)` | 規定代號的說明與主管機關（`import`／`export`） | 即時 |
 | `screen_export_entity(name, limit=20)` | 比對出口實體管理名單的名稱與別名（整個字詞相符才算） | 即時 |
 
-稅則類的回傳都有 `data_version`（稅則檔日期＋已套用的修正）與 `verify_url`（關港貿單一窗口 GC411）；即時類的回傳有 `data_as_of`、`queried_at`、`source_url`，更新失敗沿用舊資料時寫在 `warnings`，10 分鐘內不再重試。
+稅則類的回傳都有 `data_version`（稅則檔日期＋已套用的修正）與 `verify_url`（關港貿單一窗口 GC411）；即時類的回傳有 `data_as_of`、`queried_at`、`source_url`，每份下載最多等 20 秒（runtime 呼叫工具的上限是 120 秒）；表頭、欄數或日期格式和預期不同時當作下載失敗。更新失敗沿用舊資料時寫在 `warnings`，10 分鐘內不再重試。`get_trade_rules` 的代號說明與主管機關是現行版本，說明的生效日晚於查詢日時寫在 `warnings`。
 
 ## 資料來源
 

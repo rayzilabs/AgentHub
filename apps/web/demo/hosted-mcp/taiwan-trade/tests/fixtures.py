@@ -46,10 +46,11 @@ class FakeFetch:
     """假的下載：files 是 {網址: 內容（str 或 bytes）}；fail 裡的網址回 HTTP 500；calls 記下每次下載的網址。"""
 
     def __init__(self, files, fail=(), headers=None):
-        self.files, self.fail, self.headers, self.calls = files, set(fail), headers or {}, []
+        self.files, self.fail, self.headers, self.calls, self.timeouts = files, set(fail), headers or {}, [], []
 
     def __call__(self, url, timeout=60):
         self.calls.append(url)
+        self.timeouts.append(timeout)
         if url in self.fail:
             raise common.SourceError("HTTP 500")
         body = self.files[url]

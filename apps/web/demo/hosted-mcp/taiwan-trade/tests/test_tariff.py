@@ -130,6 +130,12 @@ class PackagedData(unittest.TestCase):
         r = self.book.get("04090000007", date(2027, 1, 1))
         self.assertEqual(r["rates"]["col2"], "0% (PA,GT,NI,SV,HN,NZ,SG,SZ,BZ) 20% (PY)")
 
+    def test_date_before_tariff_file_is_refused(self):
+        with self.assertRaises(ValueError) as cm:
+            self.book.get("85171300005", date(2025, 4, 23))
+        self.assertIn("2025-04-24", str(cm.exception))
+        self.assertIn("GC411", str(cm.exception))
+
     def test_malt_duty_free_after_115_1_28_amendment(self):
         self.assertEqual(self.book.get("11071000008", date(2026, 1, 29))["rates"]["col1"], "7.5%")
         r = self.book.get("11071000008", date(2026, 1, 30))

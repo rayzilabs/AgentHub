@@ -20,31 +20,57 @@ NAMES = {"all_goods": "貨品輸出入規定", "ireg": "輸入規定代號", "er
          "entity": "出口實體管理名單"}
 # 方向 → (規定代號說明表, 主管機關表裡的欄位)
 DIRECTIONS = {"import": ("ireg", 2), "export": ("ereg", 3)}
+# 每份資料預期的表頭（前幾欄）；不符就當作格式改了，不更新快取
+HEADERS = {
+    "all_goods": ["貨品號列", "輸入輸出", "實施日期", "截止日期", "規定代號"],
+    "ireg": ["輸入規定代號", "規定中文說明", "規定英文說明", "規定生效日"],
+    "ereg": ["輸出規定代號", "規定中文說明", "規定英文說明", "規定生效日"],
+    "admin": ["序號", "主管機關", "輸入規定代號", "輸出規定代號"],
+    "entity": ["名稱name", "別名alias", "地址address", "護照號碼IDNumber", "產製日期createdate"],
+}
 TTL = 24 * 3600
 RETRY = 600
+# 平台 runtime 呼叫 MCP 工具的上限是 120 秒；冷查最多依序下載 4 份，每份最多 20 秒
+TIMEOUT = 20
 
 
-def _rows(body):
-    return common.csv_rows(body)[1:]
+def _table(body, key):
+    """檢查表頭、筆數與欄數後回傳資料列；不符就丟 SourceError（快取沿用舊資料）。"""
+    rows = common.csv_rows(body)
+    expected = HEADERS[key]
+    if not rows or [h.strip() for h in rows[0][:len(expected)]] != expected:
+        raise common.SourceError(f"欄位和預期不同，國際貿易署可能改了格式（收到：{rows[0][:len(expected)] if rows else '空檔'}）")
+    data = rows[1:]
+    if not data:
+        raise common.SourceError("沒有資料列")
+    short = sum(len(r) < len(expected) for r in data)
+    if short:
+        raise common.SourceError(f"有 {short} 列欄位不足，國際貿易署可能改了格式")
+    return data
 
 
 def _goods_index(body):
-    """號列 → 該號列的所有規定列（含歷史）。"""
+    """號列 → [(輸入或輸出, 實施日, 截止日或 None, 規定代號)]（含歷史）。"""
     index = {}
-    for r in _rows(body):
-        index.setdefault(r[0].strip(), []).append(r)
+    for r in _table(body, "all_goods"):
+        flag, start, end = r[1].strip(), _roc(r[2]), _roc(r[3])
+        if flag not in ("I", "E") or start is None or (r[3].strip() and end is None):
+            raise common.SourceError(f"{r[0].strip()} 的輸入輸出欄或日期不是預期格式（民國年 7 碼）：{r[1:4]}")
+        index.setdefault(r[0].strip(), []).append((flag, start, end, r[4].split()))
     return index
 
 
-def _codes_index(body):
-    """規定代號 → (說明, 生效日)；說明表把免證寫成「(空白)」，這裡換成貨品輸出入規定用的 123。"""
-    return {("123" if r[0].strip() == "(空白)" else r[0].strip()): (r[1].strip(), _roc(r[3])) for r in _rows(body)}
+def _codes_index(key):
+    def parse(body):
+        """規定代號 → (說明, 生效日)；說明表把免證寫成「(空白)」，這裡換成貨品輸出入規定用的 123。"""
+        return {("123" if r[0].strip() == "(空白)" else r[0].strip()): (r[1].strip(), _roc(r[3])) for r in _table(body, key)}
+    return parse
 
 
 def _admin_index(body):
     """方向 → {規定代號 → [主管機關]}。"""
     index = {direction: {} for direction in DIRECTIONS}
-    for r in _rows(body):
+    for r in _table(body, "admin"):
         for direction, (_, col) in DIRECTIONS.items():
             for c in r[col].split():
                 index[direction].setdefault(c, []).append(r[1].strip())
@@ -57,7 +83,7 @@ def _roc(value):
 
 
 class _Cached:
-    def __init__(self, key, fetch, clock, parse=_rows):
+    def __init__(self, key, fetch, clock, parse):
         self.key, self.fetch, self.clock, self.parse = key, fetch, clock, parse
         self.data, self.loaded_at, self.lock = None, 0.0, threading.Lock()
         self.error, self.retry_at = None, 0.0
@@ -69,13 +95,13 @@ class _Cached:
                 return self.data
             if self.data is None or now >= self.retry_at:
                 try:
-                    body, _ = self.fetch(URLS[self.key])
+                    body, _ = self.fetch(URLS[self.key], timeout=TIMEOUT)
                     self.data, self.loaded_at = self.parse(body), self.clock()
                     return self.data
                 except (common.SourceError, UnicodeDecodeError) as e:
                     if self.data is None:
                         raise common.SourceError(f"國際貿易署「{NAMES[self.key]}」下載失敗：{e}") from e
-                    self.error, self.retry_at = e, now + RETRY
+                    self.error, self.retry_at = e, self.clock() + RETRY
             warnings.append(f"國際貿易署「{NAMES[self.key]}」更新失敗（{self.error}），沿用 {self.downloaded_at()} 下載的資料")
             return self.data
 
@@ -85,7 +111,7 @@ class _Cached:
 
 class TradeRules:
     def __init__(self, fetch=common.fetch, clock=time.time):
-        parsers = {"all_goods": _goods_index, "ireg": _codes_index, "ereg": _codes_index, "admin": _admin_index}
+        parsers = {"all_goods": _goods_index, "ireg": _codes_index("ireg"), "ereg": _codes_index("ereg"), "admin": _admin_index}
         self.cache = {k: _Cached(k, fetch, clock, parse) for k, parse in parsers.items()}
 
     def _describe(self, codes, direction, warnings):
@@ -105,9 +131,12 @@ class TradeRules:
             raise LookupError(f"國際貿易署的貨品輸出入規定裡沒有 {code}；請先用 search_tariff 確認現行號列")
         result = {"code": code, "code_display": display_code(code), "date": day}
         for flag, direction in (("I", "import"), ("E", "export")):
-            current = [r for r in rows if r[1].strip() == flag and (_roc(r[2]) or "") <= day and (not r[3].strip() or _roc(r[3]) >= day)]
-            result[direction] = [{**item, "since": _roc(r[2])} for r in current
-                                 for item in self._describe(r[4].split(), direction, warnings)]
+            current = [r for r in rows if r[0] == flag and r[1] <= day and (r[2] is None or r[2] >= day)]
+            result[direction] = [{**item, "since": start} for _, start, _, codes in current
+                                 for item in self._describe(codes, direction, warnings)]
+        newer = sorted({(x["code"], x["effective"]) for d in ("import", "export") for x in result[d] if x["effective"] and x["effective"] > day})
+        for code, effective in newer:
+            warnings.append(f"規定代號 {code} 的說明是 {effective} 起的現行版本，晚於查詢日 {day}；查詢日當時的說明可能不同，要向國際貿易署或主管機關確認")
         return {
             **result, "warnings": warnings, "source_url": URLS["all_goods"],
             "data_as_of": self.cache["all_goods"].downloaded_at(), "queried_at": common.taipei_iso(),
@@ -139,13 +168,13 @@ def _contains(outer, inner):
 
 def _entity_index(body):
     """名單每筆附上已正規化的名稱與別名（中文名稱去掉「簡體中文：」前綴），以及名單產製日期。"""
-    rows = _rows(body)
+    rows = _table(body, "entity")
     entries = []
     for r in rows:
         names = [n.split("：", 1)[-1].strip() for n in r[0].split(";")]
         aliases = [a.strip() for a in r[1].split(";")]
         entries.append((r, [(cand, _norm_name(cand)) for cand in filter(None, names + aliases)]))
-    created = {r[4].strip() for r in rows if len(r) > 4}
+    created = {r[4].strip() for r in rows}
     return {"entries": entries, "data_as_of": _ymd8(max(created)) if created else None}
 
 

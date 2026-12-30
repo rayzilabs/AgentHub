@@ -1,5 +1,6 @@
 """共用：下載（誠實標示的 User-Agent、SSL 設定、可讀的錯誤）、讀 CSV、台灣時間。"""
 import csv
+import http.client
 import io
 import ssl
 import urllib.error
@@ -26,12 +27,12 @@ def fetch(url, timeout=60):
     try:
         with urllib.request.urlopen(request, timeout=timeout, context=_SSL) as response:
             body = response.read()
+            expected = response.headers.get("Content-Length")
             headers = dict(response.headers.items())
     except urllib.error.HTTPError as e:
         raise SourceError(f"HTTP {e.code}") from e
-    except (urllib.error.URLError, OSError) as e:
-        raise SourceError(f"連不上（{getattr(e, 'reason', e)}）") from e
-    expected = headers.get("Content-Length")
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+        raise SourceError(f"連不上或中途斷線（{getattr(e, 'reason', e)}）") from e
     if expected and expected.isdigit() and len(body) != int(expected):
         raise SourceError(f"下載不完整（收到 {len(body):,}／{int(expected):,} bytes）")
     return body, headers

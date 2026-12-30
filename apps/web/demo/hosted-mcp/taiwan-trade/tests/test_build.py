@@ -43,6 +43,15 @@ class Build(unittest.TestCase):
         self.assertIn("欄位", str(cm.exception))
         self.assertFalse(os.path.exists(os.path.join(self.dir, "tariff.csv")))
 
+    def test_broken_tariff_rows_are_errors(self):
+        short = (fixtures.TARIFF_HEADER + "".join(fixtures.TARIFF_ROWS) + '"04090000"\n').encode("utf-8")
+        bad_code = (fixtures.TARIFF_HEADER + "".join(fixtures.TARIFF_ROWS)
+                    + '"0409000","天然蜜","Natural honey","35%","","45%","","KGM",,"",""\n').encode("utf-8")
+        for body, expected in ((short, "欄"), (bad_code, "0409000")):
+            with self.assertRaises(build_data.BuildError) as cm:
+                build_data.build(self.dir, fetch=fixtures.FakeFetch({**GOOD, build_data.SOURCES["tariff"]: body}, headers=HEADERS), min_rows=1)
+            self.assertIn(expected, str(cm.exception))
+
     def test_too_few_rows_is_error(self):
         with self.assertRaises(build_data.BuildError) as cm:
             build_data.build(self.dir, fetch=fixtures.FakeFetch(GOOD, headers=HEADERS), min_rows=100)

@@ -96,6 +96,8 @@ class TariffBook:
         if not row:
             raise LookupError(f"稅則檔裡沒有 {code}；請用 search_tariff 以前幾碼或品名找現行號列")
         day = on.isoformat()
+        if day < self.base_date:
+            raise ValueError(f"稅則檔是 {self.base_date} 的版本，查不到更早日期的稅率；過去的稅率請到關港貿單一窗口 GC411（{GC411_URL}）查")
         phases = self._phases.get(code[:8], [])
         started = [pa for pa in phases if pa[0]["from"] <= day]
         rates = {k: row[k] for k in ("col1", "col2", "col3")}

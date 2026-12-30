@@ -106,10 +106,80 @@ class Rules(unittest.TestCase):
         rules.rules_for("85171300005", date(2026, 12, 29))
         self.assertEqual(fetch.calls.count(trade.URLS["all_goods"]), n + 1)
 
+    def test_retry_wait_counts_from_when_the_failure_ended(self):
+        files, clock = rule_files(), Clock()
+        rules = trade.TradeRules(FakeFetch(files), clock)
+        rules.rules_for("85171300005", date(2026, 12, 29))
+        calls = []
+
+        def slow_failure(url, timeout=60):
+            calls.append(url)
+            if url == trade.URLS["all_goods"]:
+                clock.t += 60
+                raise common.SourceError("逾時")
+            return files[url].encode("utf-8"), {}
+
+        for cache in rules.cache.values():
+            cache.fetch = slow_failure
+        clock.t += 25 * 3600
+        rules.rules_for("85171300005", date(2026, 12, 29))
+        clock.t += trade.RETRY - 30
+        rules.rules_for("85171300005", date(2026, 12, 29))
+        self.assertEqual(calls.count(trade.URLS["all_goods"]), 1)
+
+    def test_downloads_use_short_timeout(self):
+        fetch = FakeFetch(rule_files())
+        trade.TradeRules(fetch).rules_for("85171300005", date(2026, 12, 29))
+        self.assertEqual(set(fetch.timeouts), {trade.TIMEOUT})
+        self.assertLessEqual(trade.TIMEOUT * 4, 100)
+
+    def test_maintenance_page_does_not_replace_cached_data(self):
+        fetch, clock = FakeFetch(rule_files()), Clock()
+        rules = trade.TradeRules(fetch, clock)
+        rules.rules_for("85171300005", date(2026, 12, 29))
+        clock.t += 25 * 3600
+        fetch.files[trade.URLS["all_goods"]] = "<html><body>系統維護中</body></html>"
+        r = rules.rules_for("85171300005", date(2026, 12, 29))
+        self.assertEqual({x["code"] for x in r["import"]}, {"123", "602"})
+        self.assertTrue(any("欄位" in w for w in r["warnings"]))
+
+    def test_unexpected_date_format_is_source_error(self):
+        files = rule_files()
+        files[trade.URLS["all_goods"]] = files[trade.URLS["all_goods"]].replace("1120623,,", "20270101,,", 1)
+        with self.assertRaises(common.SourceError) as cm:
+            trade.TradeRules(FakeFetch(files)).rules_for("85171300005", date(2026, 12, 29))
+        self.assertIn("日期", str(cm.exception))
+
+    def test_description_newer_than_query_date_is_warned(self):
+        r = trade.TradeRules(FakeFetch(rule_files())).rules_for("85171300005", date(2023, 7, 1))
+        self.assertTrue(any("S01" in w and "2024-01-16" in w for w in r["warnings"]))
+
     def test_first_download_failure_is_source_error(self):
         with self.assertRaises(common.SourceError) as cm:
             trade.TradeRules(FakeFetch(rule_files(), fail={trade.URLS["all_goods"]})).rules_for("85171300005", date(2026, 12, 29))
         self.assertIn("國際貿易署", str(cm.exception))
+
+
+class Fetch(unittest.TestCase):
+    def test_connection_cut_mid_download_is_source_error(self):
+        import http.client
+        from unittest import mock
+
+        class Response:
+            headers = {"Content-Length": "100"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                raise http.client.IncompleteRead(b"abc", 97)
+
+        with mock.patch("urllib.request.urlopen", return_value=Response()):
+            with self.assertRaises(common.SourceError):
+                common.fetch("https://example.invalid/x")
 
 
 class Entities(unittest.TestCase):
@@ -138,6 +208,17 @@ class Entities(unittest.TestCase):
         r = self.list.screen("Rayzi Trading")
         self.assertEqual(r["results"], [])
         self.assertIn("本次未比對到", r["note"])
+
+    def test_swapped_columns_keep_old_data(self):
+        fetch, clock = FakeFetch({trade.URLS["entity"]: ENTITY}), Clock()
+        entities = trade.EntityList(fetch, clock)
+        entities.screen("SUN Wei")
+        clock.t += 25 * 3600
+        fetch.files[trade.URLS["entity"]] = ENTITY.replace("地址address,護照號碼IDNumber", "護照號碼IDNumber,地址address")
+        r = entities.screen("SUN Wei")
+        self.assertEqual(r["total"], 1)
+        self.assertEqual(r["results"][0]["address"], "Liaoning Province China")
+        self.assertTrue(r["warnings"])
 
     def test_short_query_is_value_error(self):
         with self.assertRaises(ValueError):
