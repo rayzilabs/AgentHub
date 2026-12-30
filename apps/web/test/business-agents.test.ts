@@ -174,6 +174,29 @@ const AGENTS: Record<string, AgentSpec> = {
     // 美國智財制度（聯邦商標法、混淆判斷因素、數位千禧年著作權法的通知下架、美國專利商標局與其審判委員會、美國法典、合理使用的英文說法）與中國、歐盟主管機關
     bannedPattern: /Lanham|DuPont|Sleekcraft|DMCA|USPTO|TTAB|TSDR|U\.S\.C|fair use|Section 2\(|EUIPO|CNIPA|国家知识产权局|专利/,
   },
+  'privacy-security': {
+    skills: [
+      'data-inventory', 'data-subject-requests', 'incident-response', 'privacy-setup',
+      'security-baseline', 'security-plan', 'security-questionnaire', 'website-privacy',
+    ],
+    mcpServers: [{ name: 'taiwan-law', transport: 'remote', hosted: true, required_secrets: [] }],
+    toolNames: ['taiwan_law__search_taiwan_laws', 'taiwan_law__search_taiwan_regulations', 'taiwan_law__search_taiwan_judgments'],
+    playbook: 'privacy-playbook',
+    noticeMentions: [
+      'anthropics/claude-for-legal', 'anthropics/knowledge-work-plugins', 'google/vsaq', 'Apache License 2.0',
+      'better-isms/grcskills', 'goul4rt/lgpd-skills', 'mhfed/vn-law-check', 'MIT',
+    ],
+    // 說明「台灣沒有 cookie 專法，不要照抄 GDPR 的同意橫幅」時會點名
+    allowedTerms: { 'website-privacy/SKILL.md': ['GDPR'] },
+    undatedReferences: [
+      'data-subject-requests/references/reply-templates.md',
+      'incident-response/references/notice-templates.md',
+      'website-privacy/references/privacy-policy-template.md',
+    ],
+    descriptionPattern: /時用|用：/,
+    // 外國個資與資安制度（巴西、歐盟、英國、美國醫療、歐盟資安指令、美國稽核報告）
+    bannedPattern: /LGPD|ANPD|\bDPO\b|CNIL|\bICO\b|HIPAA|NIS ?2|\bDORA\b|SOC ?2|Standard Contractual/,
+  },
   marketing: {
     skills: [
       'campaign-plan', 'copywriting', 'customer-competitor-research', 'line-official-account',
