@@ -77,7 +77,7 @@ describe('askStop', () => {
     });
 
     expect(await askStop(m, 'r1', 'db', answer(200, { stopped: false }))).toBe('gone');
-    // 舊版 runtime 沒有這個路由，回 404，不能當成 run 已經不在
+    // 錯誤回應（例如邊緣代理回 404）不是 runtime 的回答，不能當成 run 已經不在
     expect(await askStop(m, 'r1', 'db', answer(404, {}))).toBe('unknown');
     expect(await askStop(m, 'r1', 'db', answer(200, { ok: true }))).toBe('unknown');
     const unreachable = vi.fn(async () => { throw new Error('連不上'); }) as unknown as typeof fetch;

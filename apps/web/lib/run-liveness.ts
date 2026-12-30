@@ -41,7 +41,7 @@ export async function askRuntime(m: Machine, runId: string, dbToken: string, fet
 
 /**
  * 要 runtime 停下這個 run（runtime 的 POST /runs/:id/stop）。
- * 只有明確回答 stopped=false 才是 gone；舊版 runtime 沒有這個路由，和連不上一樣算 unknown。
+ * 只有明確回答 stopped=false 才是 gone；連不上、逾時、格式不對都是 unknown。
  */
 export async function askStop(
   m: Machine, runId: string, dbToken: string, fetchImpl: typeof fetch = fetch,
