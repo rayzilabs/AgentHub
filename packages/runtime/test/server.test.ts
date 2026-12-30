@@ -231,6 +231,19 @@ describe('排隊訊息接續下一輪', () => {
     expect(await queuedTexts(env.threadId)).toEqual(['來不及讀到']);
   });
 
+  it('E2B：run 開始就請平台延長沙盒（POST keepalive，帶專案通行證），不找 Sprite 的 Tasks API', async () => {
+    const env = await seedEnv();
+    const fetchImpl = fakeFetch();
+    const a = createApp({ openDb: () => db, modelFor: () => mockModel(textTurn('好')), config: { ...env.config, RUNTIME_HOST: 'e2b' }, fetchImpl });
+    await (await post(a, { thread_id: env.threadId, text: '問題' })).text();
+    await waitForRunDone(db, env.threadId);
+
+    const keepalive = fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('/api/runtime/keepalive'));
+    expect(keepalive.length).toBeGreaterThan(0);
+    expect(keepalive[0][0]).toBe(`${env.config.PLATFORM_URL}/api/runtime/keepalive`);
+    expect(keepalive[0][1]).toMatchObject({ method: 'POST', headers: { authorization: 'Bearer pt' } });
+  });
+
   it('continue 在取消 keepalive 登記之前送出：取消登記後 Sprite 會休眠，請求就送不出去', async () => {
     const env = await seedEnv();
     const events: string[] = [];

@@ -240,7 +240,7 @@ export async function startRun(
   activeRuns.set(runId, requestStop);
 
   const keepAlive = config.RUNTIME_HOST === 'e2b'
-    ? await startPlatformKeepAlive({ platformUrl: config.PLATFORM_URL, platformToken: req.platformToken })
+    ? await startPlatformKeepAlive({ platformUrl: config.PLATFORM_URL, platformToken: req.platformToken, fetchImpl: deps.fetchImpl })
     : await startSpriteKeepAlive({ taskName: `run-${runId}`, socketPath: config.SPRITE_API_SOCK });
   const runTimeoutMs = deps.runTimeoutMs ?? RUN_TIMEOUT_MS;
   const clock = createRunClock(Date.now(), runTimeoutMs);
