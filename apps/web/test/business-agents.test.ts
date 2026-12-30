@@ -197,6 +197,29 @@ const AGENTS: Record<string, AgentSpec> = {
     // 刻意區分大小寫：NOTICE.md 的來源 repo 名稱 goul4rt/lgpd-skills 是小寫，不應被擋
     bannedPattern: /LGPD|ANPD|\bDPO\b|CNIL|\bICO\b|HIPAA|NIS ?2|\bDORA\b|SOC ?2|Standard Contractual/,
   },
+  'trade-customs': {
+    skills: [
+      'customs-clearance', 'hs-classification', 'import-duty-estimate', 'incoterms',
+      'origin-fta', 'small-parcel-ecommerce', 'trade-controls', 'trade-setup',
+    ],
+    mcpServers: [
+      { name: 'taiwan-trade', transport: 'remote', hosted: true, required_secrets: [] },
+      { name: 'taiwan-law', transport: 'remote', hosted: true, required_secrets: [] },
+    ],
+    toolNames: [
+      'taiwan_trade__search_tariff', 'taiwan_trade__get_tariff', 'taiwan_trade__search_rulings',
+      'taiwan_trade__get_trade_rules', 'taiwan_trade__explain_trade_codes', 'taiwan_trade__screen_export_entity',
+      'taiwan_law__search_taiwan_laws',
+    ],
+    playbook: 'trade-playbook',
+    noticeMentions: [
+      'mochistudio-vn/kitviet', 'MIT', 'sickn33/agentic-awesome-skills', 'Apache License 2.0', 'elimorals/Skills_MX',
+      'a5c-ai/babysitter', 'alexrf00/sealed-skills', 'wonsukchoi/domain-experts', 'thecolab-ai/.skills',
+    ],
+    descriptionPattern: /時用|用：/,
+    // 越南、美國、歐盟、墨西哥的關務制度（來源 skill 的殘留）
+    bannedPattern: /Hải quan|VNACCS|\bCBP\b|\bHTSUS?\b|USMCA|\bEORI\b|Section 301|\bISF\b|TIGIE|pedimento|\bIVA\b|\bVAT\b|kv:/,
+  },
   marketing: {
     skills: [
       'campaign-plan', 'copywriting', 'customer-competitor-research', 'line-official-account',
