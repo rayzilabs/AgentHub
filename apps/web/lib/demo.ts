@@ -139,15 +139,18 @@ async function deployHosted(db: Db, client: HostedClient, templateId: string, na
   return deploy;
 }
 
-/** 以創作者身分建立或更新（依名稱比對）範本、上傳 skill zip、部署代管 MCP，再上架。 */
+/**
+ * 以創作者身分建立或更新（依名稱比對）範本、上傳 skill zip、部署代管 MCP，再上架。
+ * 給 orgId 就上架成該組織專用（只有成員看得到），公開市集與各組織的同名範本互不影響。
+ */
 export async function publishDemoAgents(
-  db: Db, creatorId: string, agents: DemoAgent[], hosted?: HostedClient,
+  db: Db, creatorId: string, agents: DemoAgent[], hosted?: HostedClient, orgId?: string,
 ): Promise<{ id: string; name: string; created: boolean; deployed: string[] }[]> {
-  const existing = await listMyTemplates(db, creatorId);
+  const existing = (await listMyTemplates(db, creatorId)).filter((t) => t.org_id === (orgId ?? null));
   const results = [];
   for (const agent of agents) {
     const current = existing.find((t) => t.name === agent.input.name);
-    const t = current ?? (await createTemplate(db, creatorId, agent.input));
+    const t = current ?? (await createTemplate(db, creatorId, { ...agent.input, org_id: orgId }));
     const { signedUrl } = await createSkillsUploadUrl(db, creatorId, t.id);
     await putZip(signedUrl, agent.skillsZip, ` ${agent.slug} 的 skill`);
     await updateTemplate(db, creatorId, t.id, { ...agent.input, process_upload: true });

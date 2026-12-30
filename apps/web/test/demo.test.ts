@@ -8,6 +8,7 @@ import { apiHostedClient, BUSINESS_AGENTS_ROOT, loadDemoAgents, publishDemoAgent
 import { HttpError } from '@/lib/http';
 import { TemplateInputSchema } from '@/lib/schemas';
 import { HOSTED_BUCKET, listVersions } from '@/lib/services/hosted-mcp';
+import { createOrg } from '@/lib/services/orgs';
 import { createTemplate, listMyTemplates, listPublishedTemplates } from '@/lib/services/templates';
 import { parseSkillsZip } from '@/lib/skills-zip';
 import { fakeHostedOps, seedUser, serviceHostedClient, testDb, testSigningKey } from './helpers';
@@ -81,6 +82,22 @@ describe('publishDemoAgents', () => {
     expect(mine.filter((t) => t.name === first.input.name)).toHaveLength(1);
     expect(mine.find((t) => t.id === created.id)).toMatchObject({ description: '第二版', status: 'published' });
     expect(mine.find((t) => t.id === created.id)?.skills.map((k) => k.name)).toEqual(['review']);
+  });
+
+  it('給組織 id 就上架成組織專用：不進公開市集，和公開的同名範本互不影響', async () => {
+    const creator = await seedUser(db);
+    const orgId = (await createOrg(db, creator, { name: '內部測試' })).id;
+    const a = agent('組織版');
+    const [inOrg] = await publishDemoAgents(db, creator.id, [a], undefined, orgId);
+    const mine = await listMyTemplates(db, creator.id);
+    expect(mine.find((t) => t.id === inOrg.id)).toMatchObject({ org_id: orgId, status: 'published' });
+    expect((await listPublishedTemplates(db)).some((t) => t.id === inOrg.id)).toBe(false);
+
+    const [pub] = await publishDemoAgents(db, creator.id, [a]);
+    expect(pub.created).toBe(true);
+    expect(pub.id).not.toBe(inOrg.id);
+    const [again] = await publishDemoAgents(db, creator.id, [a], undefined, orgId);
+    expect(again).toMatchObject({ id: inOrg.id, created: false });
   });
 });
 
