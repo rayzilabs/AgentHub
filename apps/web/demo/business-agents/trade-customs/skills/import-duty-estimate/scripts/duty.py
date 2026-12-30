@@ -20,19 +20,21 @@ from decimal import ROUND_HALF_UP, Decimal
 TERMS = ("FOB", "CFR", "CIF")
 
 
+def dec(value) -> Decimal:
+    return Decimal(str(value or 0))
+
+
 def won(value) -> int:
-    return int(Decimal(str(value)).quantize(Decimal("1"), ROUND_HALF_UP))
+    return int(dec(value).quantize(Decimal("1"), ROUND_HALF_UP))
 
 
 def pct(base, rate) -> Decimal:
-    return Decimal(str(base)) * Decimal(str(rate)) / Decimal(100)
+    return dec(base) * dec(rate) / Decimal(100)
 
 
 def compute(a):
     notes = []
-    value, fx = Decimal(str(a["value"])), Decimal(str(a["fx"]))
-    freight = Decimal(str(a["freight"] or 0))
-    insurance = Decimal(str(a["insurance"] or 0))
+    value, fx, freight, insurance = dec(a["value"]), dec(a["fx"]), dec(a["freight"]), dec(a["insurance"])
     if a["terms"] == "FOB":
         cif = value + freight + insurance
     elif a["terms"] == "CFR":
@@ -42,7 +44,7 @@ def compute(a):
     customs_value = won(cif * fx)
 
     ad_valorem = won(pct(customs_value, a["duty_rate"])) if a["duty_rate"] is not None else None
-    specific = won(Decimal(str(a["specific_duty"])) * Decimal(str(a["quantity"]))) if a["specific_duty"] is not None else None
+    specific = won(dec(a["specific_duty"]) * dec(a["quantity"])) if a["specific_duty"] is not None else None
     duty = max(x for x in (ad_valorem, specific) if x is not None)
     if ad_valorem is not None and specific is not None:
         notes.append(f"從價 {ad_valorem:,} 元、從量 {specific:,} 元，取高者")
@@ -57,20 +59,16 @@ def compute(a):
 
     other = won(a["other_costs"] or 0)
     cost_wo_vat = customs_value + duty + commodity_tax + (trade_fee or 0) + other
+    landed = {"yes": cost_wo_vat, "no": cost_wo_vat + vat}.get(a["vat_creditable"])
+    if landed is None:
+        notes.append("還不知道進口營業稅能不能扣抵銷項稅額：一般營業人通常可以扣抵、不算成本；個人或免稅營業人要算進成本。先問清楚再定到岸成本")
+    per_unit = float((dec(landed) / dec(a["units"])).quantize(Decimal("0.01"), ROUND_HALF_UP)) if landed is not None and a["units"] else None
     result = {
         "terms": a["terms"], "customs_value": customs_value, "duty": duty, "commodity_tax": commodity_tax,
         "vat_base": vat_base, "vat": vat, "trade_fee": trade_fee, "payable_total": payable,
-        "landed_cost": None, "landed_cost_if_creditable": cost_wo_vat, "landed_cost_if_not_creditable": cost_wo_vat + vat,
-        "landed_cost_per_unit": None,
+        "landed_cost": landed, "landed_cost_if_creditable": cost_wo_vat, "landed_cost_if_not_creditable": cost_wo_vat + vat,
+        "landed_cost_per_unit": per_unit,
     }
-    if a["vat_creditable"] == "yes":
-        result["landed_cost"] = cost_wo_vat
-    elif a["vat_creditable"] == "no":
-        result["landed_cost"] = cost_wo_vat + vat
-    else:
-        notes.append("還不知道進口營業稅能不能扣抵銷項稅額：一般營業人通常可以扣抵、不算成本；個人或免稅營業人要算進成本。先問清楚再定到岸成本")
-    if result["landed_cost"] is not None and a["units"]:
-        result["landed_cost_per_unit"] = float((Decimal(result["landed_cost"]) / Decimal(str(a["units"]))).quantize(Decimal("0.01"), ROUND_HALF_UP))
     if a["fx"] == 1:
         notes.append("匯率是 1：金額已是新臺幣，或還沒填報關匯率（--fx）")
     notes.append("每項四捨五入到元，實際以海關稅單為準；機動稅率、反傾銷稅、商港服務費、報關行費用沒有算進稅費（後兩者可放 --other-costs）")
@@ -99,9 +97,8 @@ def main():
     a["terms"] = a["terms"].upper()
     if a["terms"] not in TERMS:
         p.error("--terms 只接受 FOB、CFR、CIF；其他貿易條件請先換算成到達台灣口岸的價格（見 references/duty-basics.md）")
-    for key in ("value", "freight", "insurance", "fx", "duty_rate", "specific_duty", "quantity", "commodity_tax_rate",
-                "trade_fee_rate", "vat_rate", "other_costs", "units"):
-        if a[key] is not None and a[key] < 0:
+    for key, v in a.items():
+        if isinstance(v, float) and v < 0:
             p.error(f"--{key.replace('_', '-')} 不能是負數")
     if a["fx"] == 0:
         p.error("--fx 不能是 0")

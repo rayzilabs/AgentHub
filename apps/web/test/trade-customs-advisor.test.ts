@@ -9,10 +9,10 @@ import { skillScripts } from './skill-scripts';
 const SKILLS = join(BUSINESS_AGENTS_ROOT, 'trade-customs', 'skills');
 const read = (file: string) => readFileSync(join(SKILLS, file), 'utf8');
 const { py, pyError } = skillScripts(SKILLS);
-const duty = (args: Record<string, string | number>) =>
-  py('import-duty-estimate/scripts/duty.py', Object.entries(args).flatMap(([k, v]) => [`--${k}`, String(v)]));
-const dutyError = (args: Record<string, string | number>) =>
-  pyError('import-duty-estimate/scripts/duty.py', Object.entries(args).flatMap(([k, v]) => [`--${k}`, String(v)]));
+const DUTY = 'import-duty-estimate/scripts/duty.py';
+const flags = (args: Record<string, string | number>) => Object.entries(args).flatMap(([k, v]) => [`--${k}`, String(v)]);
+const duty = (args: Record<string, string | number>) => py(DUTY, flags(args));
+const dutyError = (args: Record<string, string | number>) => pyError(DUTY, flags(args));
 
 describe('進出口與關務顧問', () => {
   let agent: DemoAgent;
