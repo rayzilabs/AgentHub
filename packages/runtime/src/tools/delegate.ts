@@ -45,12 +45,17 @@ function viewOf(m: UIMessage): DelegationView {
   };
 }
 
-/** 顧問快照轉成前端看得到的內容，內容沒變就略過 */
-async function* changedViews(source: AsyncIterable<UIMessage>, onMessage: (m: UIMessage) => void): AsyncGenerator<DelegationView> {
-  let previous: string | undefined;
+async function* viewsOf(source: AsyncIterable<UIMessage>, onMessage: (m: UIMessage) => void): AsyncGenerator<DelegationView> {
   for await (const m of source) {
     onMessage(m);
-    const view = viewOf(m);
+    yield viewOf(m);
+  }
+}
+
+/** 顧問快照轉成前端看得到的內容，節流後才比對（每個 chunk 都把整段文字 JSON.stringify 太費工），內容沒變就略過 */
+async function* changedViews(source: AsyncIterable<UIMessage>, onMessage: (m: UIMessage) => void, intervalMs: number): AsyncGenerator<DelegationView> {
+  let previous: string | undefined;
+  for await (const view of throttle(viewsOf(source, onMessage), intervalMs)) {
     const key = JSON.stringify(view);
     if (key === previous) continue;
     previous = key;
@@ -98,8 +103,8 @@ export function assignTaskTool(opts: {
         }
       };
       try {
-        const views = changedViews(opts.run(instance, task, abortSignal), (m) => (last = m));
-        for await (const view of throttle(views, opts.intervalMs ?? SNAPSHOT_INTERVAL_MS)) {
+        const views = changedViews(opts.run(instance, task, abortSignal), (m) => (last = m), opts.intervalMs ?? SNAPSHOT_INTERVAL_MS);
+        for await (const view of views) {
           yield { ...base, status: 'working', ...view };
         }
       } catch (e) {

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { tool } from 'ai';
 import { z } from 'zod';
-import { detectImage, type ImageRegistry } from '../images';
+import { detectImage, type ImageMediaType, type ImageRegistry } from '../images';
 import { readBounded, runInSandbox, type Sandbox } from '../sandbox';
 import { DESCRIPTION_FIELD, MAX_OUTPUT, truncate } from './bash';
 
@@ -19,13 +19,9 @@ function sharedName(images: ImageRegistry, target: string): string | null {
 }
 
 /**
- * 是圖片就回 { content }（可看或無法檢視的說明），不是圖片回 null 交給一般讀檔。
- * 位元組經沙盒以 base64 取出（權限與 bash 相同）；可看的圖片交給 images 保管，由 toModelOutput 給模型。
+ * 圖片的說明（可看或無法檢視）。位元組經沙盒取出（權限與 bash 相同）；可看的圖片交給 images 保管，由 toModelOutput 給模型。
  */
-async function readImage(sandbox: Sandbox, cwd: string, target: string, images: ImageRegistry | undefined, toolCallId: string): Promise<{ content: string } | null> {
-  const head = await runInSandbox(sandbox, ['bash', '-c', 'head -c 16 -- "$1" | base64 -w0', 'read_file', target], { cwd });
-  const mediaType = head.code === 0 ? detectImage(Buffer.from(head.stdout, 'base64')) : null;
-  if (!mediaType) return null;
+async function readImage(sandbox: Sandbox, cwd: string, target: string, mediaType: ImageMediaType, images: ImageRegistry | undefined, toolCallId: string): Promise<{ content: string }> {
   const name = path.basename(target);
   const unviewable = { content: `這張圖不在共用資料夾（或與上傳的版本不同），無法檢視：${name}` };
   const sharedFile = images && sharedName(images, target);
@@ -46,11 +42,13 @@ export function readFileTool(cwd: string, sandbox: Sandbox, images?: ImageRegist
     inputSchema: z.object({ path: z.string() }),
     execute: async ({ path: p }, { toolCallId }): Promise<{ content: string } | { error: string }> => {
       const target = path.resolve(cwd, p);
-      const image = await readImage(sandbox, cwd, target, images, toolCallId);
-      if (image) return image;
-      const r = await runInSandbox(sandbox, ['bash', '-c', 'head -c "$1" -- "$2"', 'read_file', String(READ_LIMIT_BYTES), target], { cwd });
+      // 一個行程讀出開頭（以 base64 傳回，圖片的位元組才不會被當成文字弄壞）：是圖片才另外讀整個檔案
+      const r = await runInSandbox(sandbox, ['bash', '-c', 'set -o pipefail; head -c "$1" -- "$2" | base64 -w0', 'read_file', String(READ_LIMIT_BYTES), target], { cwd });
       if (r.code !== 0) return { error: r.stderr.trim() || `無法讀取 ${target}` };
-      return { content: truncate(r.stdout) };
+      const bytes = Buffer.from(r.stdout, 'base64');
+      const mediaType = detectImage(bytes);
+      if (mediaType) return readImage(sandbox, cwd, target, mediaType, images, toolCallId);
+      return { content: truncate(bytes.toString('utf8')) };
     },
     // 存進資料庫的是 execute 的輸出（只有文字）；圖片只在這裡交給模型
     toModelOutput: ({ toolCallId, output }) => {

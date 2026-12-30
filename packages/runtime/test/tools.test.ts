@@ -118,6 +118,15 @@ describe('read_file / write_file', () => {
     expect(r).toHaveProperty('error');
   });
 
+  it('讀一般文字檔只起一個沙盒行程（判斷是不是圖片與讀內容合在一起）', async () => {
+    const cwd = await workDir();
+    await writeFile(path.join(cwd, 'a.md'), '中文內容');
+    let spawns = 0;
+    const counting = { ...local, spawn: (argv: string[], o: { cwd: string }) => { spawns++; return local.spawn(argv, o); } };
+    expect(await readFileTool(cwd, counting).execute!({ path: 'a.md' }, opts)).toEqual({ content: '中文內容' });
+    expect(spawns).toBe(1);
+  });
+
   it('讀取過長的檔案會截斷', async () => {
     const cwd = await workDir();
     await writeFile(path.join(cwd, 'big.txt'), 'x'.repeat(50_000));
