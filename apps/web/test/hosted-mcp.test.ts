@@ -470,4 +470,21 @@ describe('代管版本：發布、下架、金鑰', () => {
     });
     vi.unstubAllEnvs();
   });
+
+  it('金鑰：一台套用失敗時，等其他台都套用完才回報錯誤（不留還在跑的舊寫入）', async () => {
+    const creator = await seedUser(db);
+    const t = await hostedTemplate(creator.id);
+    await insertVersion(t.id, 1, 'published', { sprite_name: 'agenthub-mcp-a', sprite_url: 'https://a.sprites.app' });
+    await insertVersion(t.id, 2, 'ready', { sprite_name: 'agenthub-mcp-b', sprite_url: 'https://b.sprites.app' });
+    const { ops } = fakeHostedOps();
+    let slowDone = false;
+    ops.applyEnv = async (m: Machine) => {
+      if (m.name === 'agenthub-mcp-a') throw new Error('套用失敗');
+      await new Promise((r) => setTimeout(r, 300));
+      slowDone = true;
+    };
+    const e = await setHostedSecrets(db, creator.id, t.id, 'fin', { API_KEY: 'k' }, ops).catch((err: Error) => err);
+    expect((e as Error).message).toBe('套用失敗');
+    expect(slowDone).toBe(true);
+  });
 });

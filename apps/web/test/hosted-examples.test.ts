@@ -101,6 +101,38 @@ describe('營運腳本 hosted-mcp.ts', () => {
     logged.mockRestore();
   });
 
+  it('cleanup-failed：多台機器有限並行刪除（不逐台等），每台的結果照樣記錄', async () => {
+    const db = testDb();
+    const creator = await seedUser(db);
+    const t = await createTemplate(db, creator.id, {
+      name: '代管顧問', description: '', category: '', domain: '', system_prompt: 'p',
+      mcp_servers: [{ name: 'fin', transport: 'remote', hosted: true, required_secrets: [] }],
+    });
+    const names = Array.from({ length: 6 }, (_, i) => `sbx-${i}`);
+    const { error } = await db.from('hosted_mcp_versions')
+      .insert(names.map((n, i) => ({ version: i + 1, status: 'retired', host: 'e2b', sprite_name: n, template_id: t.id, mcp_name: 'fin', bundle_path: 'x' })));
+    if (error) throw error;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const ops = {
+      destroy: async (_host: string, name: string) => {
+        maxInFlight = Math.max(maxInFlight, ++inFlight);
+        await new Promise((r) => setTimeout(r, 50));
+        inFlight--;
+        if (name === 'sbx-2') throw new Error('模擬失敗');
+      },
+    } as unknown as HostedOps;
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await cleanupFailed(db, ops, { templateId: t.id });
+
+    logged.mockRestore();
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(4);
+    expect(result.destroyed.sort()).toEqual(names.filter((n) => n !== 'sbx-2'));
+    expect(result.failed.map((f) => f.name)).toEqual(['sbx-2']);
+  });
+
   it('removeOrphanBundles：刪掉範本已不存在的套件，留下還在的範本的套件', async () => {
     const db = testDb();
     const creator = await seedUser(db);

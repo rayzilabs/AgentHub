@@ -326,10 +326,10 @@ export async function setHostedSecrets(
     if (isReservedKey(key)) throw new HttpError(400, `「${key}」是平台保留的名稱`);
     if (!/^[A-Z][A-Z0-9_]*$/.test(key)) throw new HttpError(400, `金鑰名稱「${key}」只能用大寫英文、數字和底線，且以英文開頭`);
   }
-  for (const [key, value] of Object.entries(secrets)) {
+  await settleAll(Object.entries(secrets).map(async ([key, value]) => {
     const { error } = await db.rpc('set_hosted_mcp_secret', { p_template_id: templateId, p_mcp_name: mcpName, p_key: key, p_value: value });
     if (error) throw error;
-  }
+  }));
   // 部署中的也要：程式啟動時才拿得到新金鑰（applyEnv 只在服務已存在時重啟）
   const { data: running, error } = await db.from('hosted_mcp_versions').select('host, sprite_name, sprite_url, host_token')
     .eq('template_id', templateId).eq('mcp_name', mcpName).in('status', ['deploying', 'ready', 'published'])
@@ -338,7 +338,13 @@ export async function setHostedSecrets(
   const machines = running.map(projectMachine).filter((m) => m !== null);
   if (machines.length === 0) return;
   const vars = await hostedEnv(db, templateId, mcpName);
-  for (const m of machines) await ops.applyEnv(m, { ...vars, AGENTHUB_MCP_URL: `${m.url}/mcp` });
+  await settleAll(machines.map((m) => ops.applyEnv(m, { ...vars, AGENTHUB_MCP_URL: `${m.url}/mcp` })));
+}
+
+/** 全部做完才回報第一個錯誤：不留還在跑的寫入，免得晚到的舊值蓋掉使用者重試寫進去的新值 */
+async function settleAll(tasks: Promise<unknown>[]): Promise<void> {
+  const failed = (await Promise.allSettled(tasks)).find((r) => r.status === 'rejected');
+  if (failed) throw failed.reason;
 }
 
 export type CleanupFailure = { id: string; host: HostName; name: string; error: string };
@@ -359,7 +365,8 @@ export async function cleanupFailed(
   if (error) throw error;
   const destroyed: string[] = [];
   const failed: CleanupFailure[] = [];
-  for (const v of data as { id: string; host: HostName; sprite_name: string }[]) {
+  // 有限並行：排程單次最多 300 秒，逐台等刪除會撐不過積很多台的時候
+  await forEachLimit(data as { id: string; host: HostName; sprite_name: string }[], CLEANUP_CONCURRENCY, async (v) => {
     try {
       await ops.destroy(v.host, v.sprite_name);
       const { error: updateError } = await db.from('hosted_mcp_versions').update({ sprite_name: null }).eq('id', v.id);
@@ -370,8 +377,18 @@ export async function cleanupFailed(
       console.error(`[hosted-cleanup] 刪不掉代管版本 ${failure.id} 的機器 ${failure.host} ${failure.name}：${failure.error}`);
       failed.push(failure);
     }
-  }
+  });
   return { destroyed, failed };
+}
+
+const CLEANUP_CONCURRENCY = 4;
+
+/** 最多 limit 個同時執行；fn 要自己處理錯誤 */
+async function forEachLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) await fn(items[next++]);
+  }));
 }
 
 /** 範本刪除時版本會跟著刪，但 Storage 裡的套件不會；刪掉範本已不存在的套件 */
