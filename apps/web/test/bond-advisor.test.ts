@@ -3,7 +3,8 @@
 // 試算的對照答案：櫃買中心 2026-12-29「等殖成交系統行情表」（BDdys01a、BDdys100）的平均殖利率與平均百元價格，
 // 行情表註明百元價格是由平均殖利率換算；交割日是成交日後第 2 個營業日（2026-12-31）。
 // 資料抓取腳本用 test/fixtures/bond/ 裡 2026-12-29 下載的官方檔案（--file），測試不連網路。
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -104,12 +105,41 @@ describe('殖利率與百元價格換算（bond_calc.py）', () => {
     expect(semi.clean_price).toBe(100);
   });
 
-  it('低於面額時檢查票面利率 < 目前殖利率 < 到期殖利率，全部檢查通過', () => {
+  it('自我檢查用算出的百元價反算殖利率，全部檢查通過', () => {
     const r = calc('price', '--coupon', '1.875', '--maturity', '2056-05-29', '--settle', SETTLE, '--yield', '2.2506');
-    expect(r.checks.map((c: { name: string }) => c.name)).toContain('低於面額的順序');
+    expect(r.checks.map((c: { name: string }) => c.name)).toContain('反算殖利率一致');
     expect(r.checks_passed).toBe(true);
-    expect(r.current_yield_pct).toBeGreaterThan(1.875);
-    expect(r.current_yield_pct).toBeLessThan(2.2506);
+  });
+
+  it('期中交割、殖利率等於票面利率時，櫃買公式算出略低於 100，檢查仍要通過', () => {
+    const r = calc('price', '--coupon', '3', '--maturity', '2027-01-01', '--settle', '2026-07-01', '--yield', '3');
+    expect(r.clean_price).toBe(99.9889);
+    expect(r.checks_passed).toBe(true);
+  });
+
+  it('月底發行、到期日落在 2 月底：付息日跟著發行日，發行當天沒有應計利息', () => {
+    const r = calc('price', '--coupon', '2', '--frequency', '2', '--issue', '2026-08-31', '--settle', '2026-08-31',
+      '--maturity', '2027-02-28', '--yield', '2', '--face', '1000000');
+    expect(r.previous_coupon).toBe('2026-08-31');
+    expect(r.accrued_amount).toBe(0);
+  });
+
+  it('剛好是 0.5 的金額與百元價要進位，不受浮點誤差影響', () => {
+    // 1,000,000 × 0.525% ÷ 2 × 13 ÷ 182 = 187.5 元
+    const r = calc('price', '--coupon', '0.525', '--frequency', '2', '--settle', '2028-01-14', '--maturity', '2028-07-01', '--yield', '1', '--face', '1000000');
+    expect(r.accrued_amount).toBe(188);
+    // 殖利率 0：100.3625 − 0.18125 = 100.18125
+    const zero = calc('price', '--coupon', '0.725', '--frequency', '2', '--settle', '2028-04-01', '--maturity', '2028-07-01', '--yield', '0');
+    expect(zero.clean_price).toBe(100.1813);
+  });
+
+  it('百元價反算不出合理殖利率、或輸入不是正常數字時報錯，不回傳結果', () => {
+    const base = ['--coupon', '2', '--maturity', '2027-01-01', '--settle', '2026-07-01'];
+    expect(calcError('yield', '--coupon', '2', '--settle', '2026-12-30', '--maturity', '2026-12-31', '--price', '99')).toContain('錯誤：');
+    expect(calcError('yield', ...base, '--price', '0')).toContain('百元價要大於 0');
+    expect(calcError('price', ...base, '--yield', 'nan')).toContain('錯誤：');
+    expect(calcError('price', ...base, '--yield', '3', '--face', '-1000000')).toContain('面額要大於 0');
+    expect(calcError('risk', ...base, '--yield', '3', '--shocks', '25,50,')).toContain('錯誤：情境');
   });
 
   it('交割日不早於到期日、付息次數不是 1 或 2、畸零期間都報錯', () => {
@@ -176,6 +206,11 @@ describe('殖利率曲線與利差（curves.py）', () => {
     expect(r.spreads_bp).toMatchObject({ '2y-10y': 19, '3m-10y': 54 });
   });
 
+  it('美國公債指定日期：取那一天（沒有就取之前最近一天），不取之後的', () => {
+    expect(curves('us', '--file', fixture('ust-202612.xml'), '--date', '2026-12-23')).toMatchObject({ data_date: '2026-12-23', yields_pct: { '10y': 5.03 } });
+    expect(curves('us', '--file', fixture('ust-202612.xml'), '--date', '2026-12-26').data_date).toBe('2026-12-24');
+  });
+
   it('美債減台債：同年期並列，兩邊資料日期分開寫', () => {
     const r = curves('compare', '--tw-file', fixture('Curve.20261229.ods'), '--us-file', fixture('ust-202612.xml'));
     expect([r.tw_date, r.us_date]).toEqual(['2026-12-29', '2026-12-28']);
@@ -208,6 +243,16 @@ describe('櫃買債券發行資料（tw_bond_lookup.py）', () => {
     const r = lookup('--code', 'A15109');
     expect(r.results[0].raw_codes).toMatchObject({ 計付息方式: '1', 計息次數: '1', 付息次數: '1' });
     expect(r.notes.join('')).toContain('代碼');
+  });
+
+  it('讀檔時也照 --category 篩選', () => {
+    expect(lookup('--code', 'A15109', '--category', '金融債券').results).toEqual([]);
+  });
+
+  it('OpenAPI 回傳的不是債券清單時報錯', () => {
+    const bad = join(mkdtempSync(join(tmpdir(), 'bond-')), 'bad.json');
+    writeFileSync(bad, '{"error":"maintenance"}');
+    expect(pyError('bond-types/scripts/tw_bond_lookup.py', ['--file', bad, '--code', 'A15109'])).toContain('錯誤：櫃買 OpenAPI 回傳的格式');
   });
 
   it('查不到回空清單並說明', () => {

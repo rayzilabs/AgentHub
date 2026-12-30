@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import sys
 import urllib.request
@@ -36,13 +37,24 @@ def num(s: str) -> float | int | None:
     return int(v) if v.is_integer() else v
 
 
+def bond_rows(data, source: str) -> list[dict]:
+    if not isinstance(data, list) or not all(isinstance(r, dict) for r in data):
+        raise RuntimeError(f'櫃買 OpenAPI 回傳的格式不是債券清單（{source}），可能在維護。請稍後再試，或請使用者到櫃買中心債券專區查詢')
+    return data
+
+
 def fetch(url: str) -> list[dict]:
     req = urllib.request.Request(url, headers={'User-Agent': 'agenthub-bond-advisor/1.0'})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
-            return json.loads(r.read().decode('utf-8'))
-    except OSError as e:
-        raise RuntimeError(f'連不上櫃買 OpenAPI（{url}）：{e}。請稍後再試，或請使用者到櫃買中心債券專區查詢') from e
+            raw = r.read()
+    except (OSError, http.client.HTTPException) as e:
+        raise RuntimeError(f'連不上櫃買 OpenAPI（{url}），或下載不完整：{e}。請稍後再試，或請使用者到櫃買中心債券專區查詢') from e
+    try:
+        data = json.loads(raw.decode('utf-8'))
+    except ValueError as e:
+        raise RuntimeError(f'櫃買 OpenAPI 回傳的格式不是債券清單（{url}），可能在維護。請稍後再試，或請使用者到櫃買中心債券專區查詢') from e
+    return bond_rows(data, url)
 
 
 def fetch_all(category: str | None) -> tuple[list[dict], list[str]]:
@@ -106,7 +118,10 @@ def main(argv=None) -> int:
     try:
         if a.file:
             with open(a.file, encoding='utf-8') as f:
-                rows, sources = json.load(f), [a.file]
+                rows, sources = bond_rows(json.load(f), a.file), [a.file]
+            if a.category:
+                code = next(n for n, name in CATEGORIES.items() if name == a.category)
+                rows = [r for r in rows if r.get('BondType') == code]
         else:
             rows, sources = fetch_all(a.category)
     except (RuntimeError, OSError, ValueError) as e:

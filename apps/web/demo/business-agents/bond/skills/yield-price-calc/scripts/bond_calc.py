@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import calendar
 import json
+import math
 import sys
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -34,7 +35,8 @@ class InputError(ValueError):
 
 def half_up(x: float, places: int = 0) -> float:
     q = Decimal(1).scaleb(-places)
-    v = Decimal(repr(x)).quantize(q, rounding=ROUND_HALF_UP)
+    # 先取 12 位有效數字去掉浮點誤差（100.18125 會存成 100.18124999…），再四捨五入
+    v = Decimal(format(x, '.12g')).quantize(q, rounding=ROUND_HALF_UP)
     return int(v) if places == 0 else float(v)
 
 
@@ -63,13 +65,22 @@ class Bond:
         self.f = frequency
         self.maturity = maturity
         self.settle = settle
-        # 付息日從到期日往回推，每期都從到期日算起，避免月底日期漂移
-        k = 0
-        while add_months(maturity, -step * (k + 1)) > settle:
-            k += 1
-        self.next_coupon = add_months(maturity, -step * k)
-        self.prev_coupon = add_months(maturity, -step * (k + 1))
-        self.periods_left = k + 1
+        # 付息日每期都從同一個基準日算，避免月底日期漂移；有發行日就以發行日為準
+        # （8/31 發行、2/28 到期的半年付息債，付息日是 8/31，不是從 2/28 往回推的 8/28）
+        if issue is not None:
+            j = 0
+            while add_months(issue, step * (j + 1)) <= settle:
+                j += 1
+            self.prev_coupon = add_months(issue, step * j)
+            self.next_coupon = add_months(issue, step * (j + 1))
+            self.periods_left = months // step - j
+        else:
+            k = 0
+            while add_months(maturity, -step * (k + 1)) > settle:
+                k += 1
+            self.next_coupon = add_months(maturity, -step * k)
+            self.prev_coupon = add_months(maturity, -step * (k + 1))
+            self.periods_left = k + 1
         self.D = (self.next_coupon - self.prev_coupon).days
         self.Dp = (self.next_coupon - settle).days
         self.coupon_per_100 = 100 * self.c / self.f
@@ -91,10 +102,14 @@ class Bond:
         return self.dirty(y) - self.accrued_per_100
 
     def solve_yield(self, clean_price: float) -> float:
+        if clean_price <= 0:
+            raise InputError('百元價要大於 0')
         target = clean_price + self.accrued_per_100
         lo, hi = -0.95, 10.0
         if self.dirty(lo) < target:
             raise InputError(f'百元價 {clean_price} 高於任何合理殖利率算得出的價格，請確認輸入')
+        if self.dirty(hi) > target:
+            raise InputError(f'百元價 {clean_price} 反算出的殖利率超過 1000%，請確認輸入（剩餘天數很短時，價格差一點殖利率就差很多）')
         for _ in range(200):
             mid = (lo + hi) / 2
             if self.dirty(mid) > target:
@@ -105,18 +120,14 @@ class Bond:
 
 
 def checks(bond: Bond, y: float, clean: float) -> list[dict]:
-    out = []
-    current = bond.c * 100 / clean
-    gap = clean / 100 - 1
-    if abs(gap) < 5e-5:
-        out.append({'name': '平價', 'passed': abs(y - bond.c) < 1e-4,
-                    'detail': f'百元價約 100，殖利率應等於票面利率：{y:.4%} 對 {bond.c:.4%}'})
-    elif gap < 0:
-        out.append({'name': '低於面額的順序', 'passed': bond.c < current < y,
-                    'detail': f'百元價 {clean:.4f} 低於 100，應符合票面利率 < 目前殖利率 < 到期殖利率：{bond.c:.4%} < {current:.4%} < {y:.4%}'})
-    else:
-        out.append({'name': '高於面額的順序', 'passed': y < current < bond.c,
-                    'detail': f'百元價 {clean:.4f} 高於 100，應符合到期殖利率 < 目前殖利率 < 票面利率：{y:.4%} < {current:.4%} < {bond.c:.4%}'})
+    # 不用「票面利率 < 目前殖利率 < 到期殖利率」這類教科書順序：櫃買公式在期中交割、殖利率等於票面利率時
+    # 會算出略低於 100 的價格，順序檢查會誤判
+    try:
+        back = bond.solve_yield(clean)
+        back_ok, back_detail = abs(back - y) < 1e-7, f'用百元價 {clean:.6f} 反算殖利率 {back:.6%}，輸入 {y:.6%}'
+    except InputError as e:
+        back_ok, back_detail = False, str(e)
+    out = [{'name': '反算殖利率一致', 'passed': back_ok, 'detail': back_detail}]
     out.append({'name': '應計利息不為負', 'passed': bond.accrued_per_100 >= 0,
                 'detail': f'每百元應計利息 {bond.accrued_per_100:.6f}'})
     undiscounted = sum(cf for _, cf in bond.flows())
@@ -227,6 +238,11 @@ def main(argv=None) -> int:
     p.add_argument('--json', action='store_true', help='輸出 JSON')
     a = p.parse_args(argv)
     try:
+        for name, v in [('票面利率', a.coupon), ('殖利率', a.yld), ('百元價', a.price), ('面額', a.face)]:
+            if v is not None and not math.isfinite(v):
+                raise InputError(f'{name}要是一般數字：{v}')
+        if a.face is not None and a.face <= 0:
+            raise InputError('面額要大於 0')
         bond = Bond(a.coupon, parse_date(a.maturity), parse_date(a.settle), a.frequency,
                     parse_date(a.issue) if a.issue else None)
         if a.command == 'yield':
@@ -238,7 +254,12 @@ def main(argv=None) -> int:
                 raise InputError('要給 --yield（%）')
             y = a.yld / 100
         if a.command == 'risk':
-            shocks = [float(s) for s in a.shocks.split(',')] if a.shocks else SCENARIOS_BP
+            try:
+                shocks = [float(s) for s in a.shocks.split(',')] if a.shocks else SCENARIOS_BP
+            except ValueError:
+                raise InputError(f'情境要是逗號分隔的數字（bp），例如 -100,100：{a.shocks}')
+            if not all(math.isfinite(x) for x in shocks):
+                raise InputError(f'情境要是一般數字：{a.shocks}')
             result = risk(bond, y, shocks)
         else:
             result = quote(bond, y, a.face)

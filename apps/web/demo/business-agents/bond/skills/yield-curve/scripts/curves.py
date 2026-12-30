@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import re
 import sys
@@ -47,8 +48,8 @@ def fetch(url: str, page: str, data: dict | None = None) -> bytes:
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return r.read()
-    except OSError as e:
-        raise DataError(f'連不上 {url}：{e}。請稍後再試，或請使用者到 {page} 自己看') from e
+    except (OSError, http.client.HTTPException) as e:
+        raise DataError(f'連不上 {url}，或下載不完整：{e}。請稍後再試，或請使用者到 {page} 自己看') from e
 
 
 def read_or_fetch(path: str | None, fetcher) -> tuple[bytes, str]:
@@ -71,7 +72,10 @@ def ods_sheets(raw: bytes) -> list[list[list[str]]]:
         rows = []
         for r in t.iter(T + 'table-row'):
             cells = []
-            for c in r.findall(T + 'table-cell'):
+            # 合併儲存格被蓋住的格子（covered-table-cell）也佔一欄，要留空位，否則後面的欄位會錯位
+            for c in r:
+                if c.tag not in (T + 'table-cell', T + 'covered-table-cell'):
+                    continue
                 text = ' '.join(''.join(p.itertext()) for p in c.findall(X + 'p')).strip()
                 cells += [text] * min(int(c.get(T + 'number-columns-repeated', '1')), 50)
             if any(cells):
@@ -107,7 +111,10 @@ def tpex_file(code: str, on: str | None) -> tuple[bytes, str]:
     target = date.fromisoformat(on) if on else date.today()
     for back in range(2):
         month = (target.replace(day=1) - timedelta(days=1)).replace(day=1) if back else target.replace(day=1)
-        listing = json.loads(fetch(TPEX_LIST, TPEX_PAGE, {'date': month.strftime('%Y/%m/01'), 'fileCode': code, 'response': 'json'}))
+        try:
+            listing = json.loads(fetch(TPEX_LIST, TPEX_PAGE, {'date': month.strftime('%Y/%m/01'), 'fileCode': code, 'response': 'json'}))
+        except ValueError as e:
+            raise DataError(f'櫃買中心的檔案清單不是 JSON（可能在維護），請稍後再試，或請使用者到 {TPEX_PAGE} 自己看') from e
         rows = (listing.get('tables') or [{}])[0].get('data') or []
         for roc, _xls, ods in rows:
             y, m, d = (int(x) for x in roc.split('/'))
@@ -170,26 +177,26 @@ def cmd_credit(a) -> dict:
     raw, src = load(a.file, 'COCurve', a.date)
     rows = ods_sheets(raw)[0]
     data_date = first_date(rows)
-    header = next((r for r in rows if '1' in r[1] and ('Month' in r[1] or '月' in r[1])), None)
+    header = next((r for r in rows if len(r) > 1 and '1' in r[1] and ('Month' in r[1] or '月' in r[1])), None)
     if not header or not data_date:
         raise DataError('櫃買公司債參考利率檔案的格式和預期不同，請到櫃買網站確認')
-    tenors = []
-    for c in header[1:]:
+    tenors = []  # (欄位位置, 年期代號, 年數)；照原本的欄位位置取值，表頭有空格時才不會錯位
+    for i, c in enumerate(header[1:], 1):
         m = re.match(r'(\d+)\s*(個月|年)?', c)
         if m:
             months = 'Month' in c or '月' in c
-            tenors.append((f'{m[1]}m' if months else f'{m[1]}y', int(m[1]) / (12 if months else 1)))
+            tenors.append((i, f'{m[1]}m' if months else f'{m[1]}y', int(m[1]) / (12 if months else 1)))
     ref = {}
     for r in rows:
         if r[0].startswith('tw'):
-            ref[r[0]] = {k: p for (k, _), v in zip(tenors, r[1:]) if (p := pct(v)) is not None}
+            ref[r[0]] = {k: p for i, k, _ in tenors if i < len(r) and (p := pct(r[i])) is not None}
     gov_raw, gov_src = load(a.gov_file, 'Curve', a.date or data_date)
     gov = parse_tw(gov_raw)
     pts = [(b['residual_years'], b['yield_pct']) for b in gov['benchmarks']]
     spread = {}
     for grade, ys in ref.items():
         spread[grade] = {}
-        for k, years in tenors:
+        for _, k, years in tenors:
             g = interp(pts, years)
             spread[grade][k] = round((ys[k] - g) * 100, 2) if g is not None and k in ys else None
     return {
@@ -204,15 +211,17 @@ def cmd_credit(a) -> dict:
     }
 
 
-def parse_us(raw: bytes) -> dict:
+def parse_us(raw: bytes, on: str | None = None) -> dict:
+    """取檔案裡最新一天；給了 on 就取不晚於 on 的最近一天（美國休市日沒有資料）。"""
     text = raw.decode('utf-8')
     latest = None
     for entry in text.split('<entry>')[1:]:
         vals = dict(re.findall(r'<d:(\w+)[^>]*>([^<]*)</d:', entry))
-        if 'NEW_DATE' in vals and (latest is None or vals['NEW_DATE'] > latest['NEW_DATE']):
+        day = vals.get('NEW_DATE', '')[:10]
+        if day and (on is None or day <= on) and (latest is None or day > latest['NEW_DATE'][:10]):
             latest = vals
     if not latest:
-        raise DataError('美國財政部的檔案裡沒有資料（月初可能還沒公布），請改用上個月：--date')
+        raise DataError(f'美國財政部的檔案裡沒有{f" {on} 以前的" if on else ""}資料（月初可能還沒公布），請改用上個月：--date')
     yields = {k: float(latest[f]) for k, f in US_TENORS if latest.get(f)}
     return {'data_date': latest['NEW_DATE'][:10], 'yields_pct': yields}
 
@@ -234,7 +243,7 @@ def us_fetch(on: str | None) -> tuple[bytes, str]:
 
 def cmd_us(a) -> dict:
     raw, src = us_raw(a.file, a.date)
-    r = parse_us(raw)
+    r = parse_us(raw, a.date)
     y = r['yields_pct']
     r['spreads_bp'] = spreads(y, [('2y-10y', '2y', '10y'), ('3m-10y', '3m', '10y')])
     r['source'] = {'name': 'U.S. Department of the Treasury, Daily Treasury Par Yield Curve Rates', 'file': src, 'page': UST_PAGE}
@@ -246,7 +255,7 @@ def cmd_compare(a) -> dict:
     tw_raw, tw_src = load(a.tw_file, 'Curve', a.date)
     tw = parse_tw(tw_raw)
     us_bytes, us_src = us_raw(a.us_file, a.date)
-    us = parse_us(us_bytes)
+    us = parse_us(us_bytes, a.date)
     rows = []
     for b in tw['benchmarks']:
         k = f"{b['tenor_years']}y"

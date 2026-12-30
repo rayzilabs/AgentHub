@@ -39,7 +39,7 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/bond_calc.py yield --coupon 1.875 --maturity
 - `current_yield_pct`：目前殖利率 = 票面利率 ÷ 除息百元價。
 - 給 `--face` 時：`clean_amount`、`accrued_amount`（各自四捨五入到元）與 `settlement_amount`（交割金額）。
 - `days`、`previous_coupon`、`next_coupon`：算應計利息用的天數與付息日。
-- `checks`：自我檢查（低於面額時票面利率 < 目前殖利率 < 到期殖利率等）。`checks_passed` 不是 `true` 時，不要給數字，先回頭檢查輸入。
+- `checks`：自我檢查（用算出的百元價反算殖利率、應計利息不為負、價格不超過未折現現金流量）。`checks_passed` 不是 `true` 時，不要給數字，先回頭檢查輸入。
 
 **第三步：說明結果。** 公式、四捨五入規則、易錯點都在 `${CLAUDE_SKILL_DIR}/references/tw-conventions.md`。
 
@@ -60,7 +60,7 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/bond_calc.py yield --coupon 1.875 --maturity
 
 ## 來源
 
-- joselillotrax-cell/fixed-income-mcp：`src/bondmath/pricing.py`（二分法求殖利率）、`src/bondmath/checks.py`（價格、票面利率、殖利率的順序檢查）、`src/bondmath/bond.py`，MIT。已改寫為台灣情境：計息改用櫃買中心換算公式（實際天數 D'／D、應計利息與除息價格各自四捨五入到元、百元價四捨五入到小數第 4 位），只保留年付息與半年付息，改寫成 `scripts/bond_calc.py`；驗算用櫃買中心 2026-12-29 等殖成交系統行情表的 10 檔公債，百元價到小數第 4 位全部一致。
+- joselillotrax-cell/fixed-income-mcp：`src/bondmath/pricing.py`（二分法求殖利率）、`src/bondmath/checks.py`（自我檢查的做法；順序檢查在櫃買公式下會誤判，改成反算殖利率）、`src/bondmath/bond.py`，MIT。已改寫為台灣情境：計息改用櫃買中心換算公式（實際天數 D'／D、應計利息與除息價格各自四捨五入到元、百元價四捨五入到小數第 4 位），只保留年付息與半年付息，改寫成 `scripts/bond_calc.py`；驗算用櫃買中心 2026-12-29 等殖成交系統行情表的 10 檔公債，百元價到小數第 4 位全部一致。
 - howard-lynn-ye/Fin-RSI：`plugins/fin-fixed-income/skills/bond-conventions-and-accrued/SKILL.md`、`yield-measures-and-bill-quotes/SKILL.md` 的易錯點（應計利息要連同付息日程與交割日一起講、報價是除息價），MIT。已翻譯並改寫為台灣情境，英美債券的計息慣例拿掉。
 - JoelLewis/finance_skills：`plugins/wealth-management/skills/fixed-income-sovereign/SKILL.md` 的到期殖利率與目前殖利率說明，MIT。
 - 公式：櫃買中心《櫃檯買賣債券殖利率與百元參考價格換算公式》。

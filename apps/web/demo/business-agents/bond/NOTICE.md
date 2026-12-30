@@ -8,7 +8,7 @@
 
 | 專案 | 用到的檔案 | 修改 |
 |---|---|---|
-| [joselillotrax-cell/fixed-income-mcp](https://github.com/joselillotrax-cell/fixed-income-mcp)（Copyright (c) 2026 José Navarro） | `src/bondmath/pricing.py`、`bond.py`、`analytics.py`、`checks.py`、`schedule.py` | 改作成 `yield-price-calc/scripts/bond_calc.py`：保留二分法求殖利率、存續期間與凸性、情境的一階二階估計與完整重算、價格與殖利率的順序檢查；計息改用櫃買中心換算公式（實際天數、應計利息與除息價格各自四捨五入到元、百元價到小數第 4 位），只支援年付息與半年付息，數值存續期間改用 1bp 差分，訊息改成繁體中文。不架成 MCP |
+| [joselillotrax-cell/fixed-income-mcp](https://github.com/joselillotrax-cell/fixed-income-mcp)（Copyright (c) 2026 José Navarro） | `src/bondmath/pricing.py`、`bond.py`、`analytics.py`、`checks.py`、`schedule.py` | 改作成 `yield-price-calc/scripts/bond_calc.py`：保留二分法求殖利率、存續期間與凸性、情境的一階二階估計與完整重算、自我檢查（教科書的價格與殖利率順序檢查在櫃買公式下會誤判，改成用算出的百元價反算殖利率）；計息改用櫃買中心換算公式（實際天數、應計利息與除息價格各自四捨五入到元、百元價到小數第 4 位），只支援年付息與半年付息，數值存續期間改用 1bp 差分，訊息改成繁體中文。不架成 MCP |
 | [JoelLewis/finance_skills](https://github.com/JoelLewis/finance_skills) | `plugins/wealth-management/skills/fixed-income-sovereign/SKILL.md`、`fixed-income-corporate/SKILL.md`、`fund-vehicles/SKILL.md` | 殖利率曲線、到期殖利率、存續期間與凸性、信用利差與評等級距、基金與 ETF 比較的觀念，例子全部換成台灣的指標公債、公司債參考利率與債券 ETF |
 | [howard-lynn-ye/Fin-RSI](https://github.com/howard-lynn-ye/Fin-RSI) | `plugins/fin-fixed-income/skills/bond-conventions-and-accrued/SKILL.md`、`duration-convexity-and-dv01/SKILL.md`、`yield-measures-and-bill-quotes/SKILL.md` | 只取易錯點（麥考利與修正存續期間的關係、DV01 用含息價、應計利息要連同付息日程與交割日、報價是除息價），英美債券的慣例與程式庫說明拿掉 |
 | [HKUDS/Vibe-Trading](https://github.com/HKUDS/Vibe-Trading) | `agent/src/skills/credit-analysis/SKILL.md` | 只取信用利差的構成與主體評等、債項評等的差別；評分卡與違約模型等信用評分方法不採用 |
