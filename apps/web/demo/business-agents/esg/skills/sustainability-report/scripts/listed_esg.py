@@ -24,33 +24,40 @@ def urls(topic):
 
 
 def parse(text):
-    return json.loads(text, strict=False)
+    data = json.loads(text, strict=False)
+    if not isinstance(data, list) or not all(isinstance(r, dict) for r in data):
+        raise ValueError("格式不是資料列的陣列，官方可能改版或正在維護")
+    return data
+
+
+def read_file(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return f.read()
+
+
+def download(url):
+    with urllib.request.urlopen(url, timeout=60) as resp:
+        return resp.read().decode("utf-8-sig")
 
 
 def load(topic, files):
-    if files:
-        rows = []
-        for path in files:
-            with open(path, encoding="utf-8-sig") as f:
-                rows += parse(f.read())
-        return rows, [{"source": p, "rows": None} for p in files], []
+    get, targets = (read_file, files) if files else (download, urls(topic))
+
+    def attempt(target):
+        try:
+            return parse(get(target)), None
+        except Exception as e:  # 連線、HTTP 錯誤、格式改版都記下來，另一個來源照查
+            return None, f"{type(e).__name__}: {e}"
+
     rows, sources, failed = [], [], []
     with ThreadPoolExecutor() as pool:  # 證交所與櫃買中心同時下載
-        for url, (data, error) in zip(urls(topic), pool.map(fetch, urls(topic))):
+        for target, (data, error) in zip(targets, pool.map(attempt, targets)):
             if error:
-                failed.append({"source": url, "error": error})
+                failed.append({"source": target, "error": error})
             else:
                 rows += data
-                sources.append({"source": url, "rows": len(data)})
+                sources.append({"source": target, "rows": len(data)})
     return rows, sources, failed
-
-
-def fetch(url):
-    try:
-        with urllib.request.urlopen(url, timeout=60) as resp:
-            return parse(resp.read().decode("utf-8-sig")), None
-    except Exception as e:  # 連線、HTTP 錯誤、格式改版都記下來，另一個來源照查
-        return None, f"{type(e).__name__}: {e}"
 
 
 def find(rows, query):
@@ -91,7 +98,7 @@ def main():
             "results": [find(rows, q.strip()) for q in a.company],
         }
         if failed:
-            result["fallback"] = "有來源下載失敗：請使用者到官方網址下載後，用 --file 讀：" + "、".join(urls(a.topic))
+            result["fallback"] = "有來源讀不到：請使用者到官方網址下載後，用 --file 讀：" + "、".join(urls(a.topic))
 
     print(json.dumps(result, ensure_ascii=False, indent=None if a.json else 2))
 

@@ -21,7 +21,9 @@ const tmpFile = (name: string, text: string) => {
   writeFileSync(file, text, 'utf8');
   return file;
 };
-const calc = (...rows: string[]) => py(GHG, ['calc', tmpFile('activity.csv', ['source,kind,item,amount,lhv,market_ef,leak_rate', ...rows].join('\n'))]);
+const activity = (rows: string[]) => tmpFile('activity.csv', ['source,kind,item,amount,lhv,market_ef,leak_rate', ...rows].join('\n'));
+const calc = (...rows: string[]) => py(GHG, ['calc', activity(rows)]);
+const calcError = (...rows: string[]) => pyError(GHG, ['calc', activity(rows)]);
 const fee = (...args: string[]) => py(GHG, ['carbon-fee', ...args]);
 
 describe('ESG 永續揭露顧問', () => {
@@ -118,6 +120,26 @@ describe('盤查試算（ghg_calc.py calc）', () => {
     expect(r.disclaimer).toContain('估算，不是查證結果');
   });
 
+  it('R-1234yf 在附表四是「<1」：記 0，並說明只需定性說明', () => {
+    const row = calc('車用冷氣,refrigerant,R-1234yf,1,,,').rows[0];
+    expect(row.tco2e).toBe(0);
+    expect(row.note).toContain('定性說明');
+  });
+
+  it('逸散率要填小數（3% 填 0.03），填成百分比數字會報錯', () => {
+    expect(calcError('冷氣,refrigerant,HFC-134a,10,,,3')).toContain('0.03');
+  });
+
+  it('septic 的 item 只能是化糞池', () => {
+    expect(calcError('廢水,septic,廢水處理廠,1000,,,')).toContain('化糞池');
+  });
+
+  it('CSV 欄位多出來（例如數字 100,000 沒加引號）、缺欄位、沒有資料列都報錯，不默默算錯', () => {
+    expect(calcError('廠區,electricity,產業,100,000,,,')).toContain('引號');
+    expect(pyError(GHG, ['calc', tmpFile('nohead.csv', 'source,kind,amount\n鍋爐,stationary,1000')])).toContain('item');
+    expect(pyError(GHG, ['calc', tmpFile('empty.csv', 'source,kind,item,amount\n')])).toContain('沒有資料');
+  });
+
   it('不認得的項目列出可用的項目；負數報錯', () => {
     expect(pyError(GHG, ['calc', tmpFile('b.csv', 'source,kind,item,amount\n鍋爐,stationary,木炭粉,1')])).toContain('柴油');
     expect(pyError(GHG, ['calc', tmpFile('c.csv', 'source,kind,item,amount\n鍋爐,stationary,柴油,-1')])).toContain('不能是負數');
@@ -143,8 +165,25 @@ describe('碳費試算（ghg_calc.py carbon-fee，碳費收費辦法）', () => 
     expect(fee('--emissions', '40000', '--domestic-credits', '500')).toMatchObject({ deduction: 600, fee: 4320000 });
   });
 
+  it('高碳洩漏第三期調整係數 0.6：40,000 × 0.6 × 50 = 1,200,000', () => {
+    expect(fee('--emissions', '40000', '--rate', 'A', '--high-leakage', '--period', '3').fee).toBe(1200000);
+  });
+
+  it('扣除額不超過收費排放量的 10%（不先四捨五入放大扣除）', () => {
+    const r = fee('--emissions', '25000.026', '--domestic-credits', '1');
+    expect(r.deduction).toBeLessThanOrEqual(r.chargeable * 0.1);
+    expect(r.fee).toBe(7);
+  });
+
   it('收費排放量四捨五入到小數第 3 位，費額小數無條件捨去（第 5 條第 4 項）', () => {
     expect(fee('--emissions', '25000.1234')).toMatchObject({ chargeable: 0.123, fee: 36 });
+    expect(fee('--emissions', '25000.1245').chargeable).toBe(0.125);
+  });
+
+  it('恰好 2.5 萬公噸是徵收對象；排放量照輸入的十進位數字判斷，不被浮點數進位', () => {
+    expect(fee('--emissions', '25000')).toMatchObject({ subject: true, fee: 0 });
+    expect(fee('--emissions', '24999.999999999999').subject).toBe(false);
+    expect(pyError(GHG, ['carbon-fee', '--emissions', 'nan'])).toContain('數字');
   });
 
   it('未達 2.5 萬公噸不是徵收對象（第 3 條）', () => {
@@ -182,7 +221,16 @@ describe('上市櫃 ESG 揭露資料（listed_esg.py）', () => {
 
   it('官方資料偶有未跳脫的控制字元，照樣讀得進來', () => {
     const messy = tmpFile('messy.json', '[{"公司代號":"2330","公司名稱":"台積電","範疇一資料邊界":"母公司\n及子公司"}]');
-    expect(py(LISTED, ['find', '--topic', 'ghg', '--file', messy, '--company', '2330']).results[0].matches).toHaveLength(1);
+    const r = py(LISTED, ['find', '--topic', 'ghg', '--file', messy, '--company', '2330']);
+    expect(r.results[0].matches[0].範疇一資料邊界).toBe('母公司\n及子公司');
+  });
+
+  it('來源格式改版（不是資料列的陣列）時記進 failed_sources，不中斷', () => {
+    const changed = tmpFile('changed.json', '{"message":"維護中"}');
+    const r = py(LISTED, ['find', '--topic', 'ghg', '--file', changed, '--file', file, '--company', '1101']);
+    expect(r.failed_sources).toHaveLength(1);
+    expect(r.failed_sources[0].source).toBe(changed);
+    expect(r.results[0].matches).toHaveLength(1);
   });
 
   it('列出證交所與櫃買中心的官方網址（溫室氣體是 t187ap46_L_1、t187ap46_O_1）', () => {

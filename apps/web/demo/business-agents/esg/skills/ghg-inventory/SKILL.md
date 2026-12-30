@@ -20,16 +20,17 @@ description: 使用者說「幫我算碳排」「電費單、油單怎麼換成�
 3. **整理活動數據**成 CSV（欄位見下），一列一個排放源：
    - 燃料用公升或立方公尺；天然氣要分 NG1、NG2（瓦斯帳單或供應商會寫；不知道時問供應商，不要自己選）。
    - 電力用全年計費度數；電價種類決定係數（表燈營業、低壓、高壓、特高壓電力用「產業」，表燈非營業、包燈用「表燈非營業」）。
-   - 冷媒用全年補充量（公斤）；只有原始填充量時另填逸散率，逸散率依盤查作業指引或查驗機構意見，不自己假設。
+   - 冷媒用全年補充量（公斤）；只有原始填充量時另填逸散率，逸散率依盤查作業指引或查驗機構意見，不自己假設；填小數（3% 填 0.03）。
    - 有供應商標示或檢測報告的低位熱值時填 `lhv`（千卡／公升或千卡／立方公尺），優先於能源署熱值表。
-   - 有綠電轉供或再生能源憑證時，對應的度數另列一列電力、`market_ef` 填 0；其他電力列不填。
+   - 化糞池的 `item` 填「化糞池」，`amount` 是全年 BOD 公斤數，不是人數；不知道 BOD 量時請查驗機構或用環境部資訊平台的試算工具估算，不自己假設。
+   - 市場基礎：綠電轉供或再生能源憑證對應的度數另列一列電力、`market_ef` 填 0；售電業者提供契約係數的列填該係數（公斤 CO2e／度）；都沒有才留空，腳本沿用能源署係數。
 4. **用腳本算**，不要心算：
 
    ```bash
    python3 ${CLAUDE_SKILL_DIR}/scripts/ghg_calc.py calc activity.csv --json
    ```
 
-   CSV 欄位：`source,kind,item,amount,lhv,market_ef,leak_rate`（後三欄可留空）。`kind` 是 `stationary`（固定燃燒）、`mobile`（移動燃燒）、`electricity`、`refrigerant`、`septic`。不認得的 `item` 腳本會列出可用的名稱。係數在 `${CLAUDE_SKILL_DIR}/references/emission-factors.json`。
+   CSV 欄位：`source,kind,item,amount,lhv,market_ef,leak_rate`（後三欄可留空；數字不要有千分位逗號）。`kind` 是 `stationary`（固定燃燒）、`mobile`（移動燃燒）、`electricity`、`refrigerant`、`septic`。不認得的 `item` 腳本會列出可用的名稱。係數在 `${CLAUDE_SKILL_DIR}/references/emission-factors.json`。
 5. **範疇三**：照 references 的 15 類篩選表，每類寫納入或排除與理由；客戶沒要求就不硬算。
 6. **熱點與下一步**：依腳本結果排出排放量前三大的排放源，對照 references 第 6 節給方向；客戶要求減碳目標時寫基準年、目標年、範疇與幅度，由使用者決定。
 

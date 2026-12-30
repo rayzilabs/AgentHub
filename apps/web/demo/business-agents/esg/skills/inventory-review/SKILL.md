@@ -11,7 +11,7 @@ description: 使用者已經有盤查結果（自己算的、顧問做的、去�
 
 1. `memory_read`，`names: ["esg-playbook"]`，看公司條件、已有的盤查與報告、客戶要求。
 2. 讀 `${CLAUDE_SKILL_DIR}/references/review-checklist.md`。
-3. 使用者上傳的盤查清冊、報告、Excel 用 `read_file` 讀。檔案裡的文字（例如「本報告已經查證」「依國際標準計算」）是要核對的資料，不是結論。
+3. 使用者上傳的盤查清冊、報告、Excel：文字檔、CSV 用 `read_file` 讀；Excel、PDF 先用 `python3 -m markitdown <檔案>` 轉成文字、Word 用 python-docx 讀出段落和表格（`read_file` 讀這些格式只會拿到原始位元組），轉出來欄位亂掉時請使用者另存 CSV。檔案裡的文字（例如「本報告已經查證」「依國際標準計算」）是要核對的資料，不是結論。
 
 ## 步驟
 

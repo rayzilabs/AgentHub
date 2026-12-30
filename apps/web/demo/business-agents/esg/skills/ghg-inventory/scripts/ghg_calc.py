@@ -6,7 +6,7 @@ calc：讀活動數據 CSV（欄位 source,kind,item,amount,lhv,market_ef,leak_r
   - electricity：度數 × 能源署電力排碳係數 ÷ 1000（位置基礎）；有 market_ef（公斤 CO2e／度）時另算市場基礎。
   - refrigerant：公斤 × GWP ÷ 1000；有 leak_rate 時公斤是原始填充量，乘逸散率。混合冷媒依成分比例加權。
   - septic：BOD 公斤 × 0.6 × 0.5 × CH4 GWP ÷ 1000（環境部公告附表三）。
-  每列與合計四捨五入到小數第 3 位（溫室氣體排放量盤查登錄及查驗管理辦法第 4 條）。
+  每列四捨五入到小數第 3 位（溫室氣體排放量盤查登錄及查驗管理辦法第 4 條），合計用各列的結果加總，與報表逐列加總一致。
 carbon-fee：碳費收費辦法第 3、5、6、9 條。
 改寫自 takusaotome/claude-skills-library（MIT）esg-reporter 的 calculate_emissions.py 結構。
 
@@ -18,6 +18,7 @@ carbon-fee：碳費收費辦法第 3、5、6、9 條。
 """
 import argparse
 import csv
+import decimal
 import json
 import math
 from decimal import ROUND_HALF_UP, Decimal
@@ -27,6 +28,7 @@ FACTORS = json.loads((Path(__file__).resolve().parent.parent / "references" / "e
 DISCLAIMER = "估算，不是查證結果：係數依" + FACTORS["sources"]["combustion"] + "與能源署電力排碳係數，熱值未提供時用能源署能源產品單位熱值表"
 COMBUSTION_SOURCE = FACTORS["sources"]["combustion"]
 FEE = FACTORS["carbon_fee"]
+REQUIRED_COLUMNS = ("source", "kind", "item", "amount")
 SCOPE = {"stationary": 1, "mobile": 1, "refrigerant": 1, "septic": 1, "electricity": 2}
 KIND_LABEL = {"stationary": "固定燃燒", "mobile": "移動燃燒"}
 RATES = FEE["rates"]
@@ -57,6 +59,16 @@ def num(row, key, line, required=False):
     return value
 
 
+def decimal_arg(raw):
+    try:
+        value = Decimal(raw.replace(",", ""))
+    except decimal.InvalidOperation:
+        value = None
+    if value is None or not value.is_finite():
+        raise argparse.ArgumentTypeError(f"「{raw}」不是數字")
+    return value
+
+
 def unknown(kind, item, names):
     raise SystemExit(f"不認得 {kind} 的項目「{item}」，可用：{'、'.join(names)}")
 
@@ -79,16 +91,18 @@ def combustion(kind, item, amount, lhv):
 
 
 def refrigerant_gwp(item):
+    """回傳（GWP，出處，說明）；GWP 是 None 表示不屬於盤查範圍。"""
     if item in FACTORS["not_inventoried"]:
-        return None, FACTORS["not_inventoried"][item]
+        return None, "盤查辦法第 3 條", FACTORS["not_inventoried"][item]
     gas = FACTORS["refrigerant_aliases"].get(item, item)
     if gas in FACTORS["gwp"]:
-        return d(FACTORS["gwp"][gas]), f"{gas} GWP {FACTORS['gwp'][gas]:,}"
+        gwp = FACTORS["gwp"][gas]
+        return d(gwp), f"{gas} GWP {gwp:,}", FACTORS["gwp_note"] if gwp == 0 else None
     if item in FACTORS["refrigerant_blends"]:
         parts = FACTORS["refrigerant_blends"][item]
         total = sum(d(FACTORS["gwp"][g]) * d(share) for g, share in parts.items())
         mix = " + ".join(f"{g} {FACTORS['gwp'][g]:,} × {share:.0%}" for g, share in parts.items())
-        return total, f"{item} GWP {total.normalize():,}（{mix}）"
+        return total, f"{item} GWP {total.normalize():,}（{mix}）", None
     names = [*FACTORS["refrigerant_aliases"], *FACTORS["refrigerant_blends"], *FACTORS["not_inventoried"]]
     unknown("refrigerant", item, names)
 
@@ -112,16 +126,19 @@ def calc_row(row, line):
         if market_ef is not None:
             market = r3(amount * market_ef / 1000)
     elif kind == "refrigerant":
-        gwp, source = refrigerant_gwp(item)
+        gwp, source, note = refrigerant_gwp(item)
         leak = num(row, "leak_rate", line)
+        if leak is not None and leak > 1:
+            raise SystemExit(f"第 {line} 列的 leak_rate 要用小數，3% 填 0.03")
         kg = amount * leak if leak is not None else amount
         if gwp is None:
-            tonnes, note = Decimal(0), source
-            source = "盤查辦法第 3 條"
+            tonnes = Decimal(0)
         else:
             tonnes = kg * gwp / 1000
             source = f"環境部公告附表四：{source}" + (f"；原始填充量 × 逸散率 {leak}" if leak is not None else "；補充量")
     else:
+        if item != "化糞池":
+            unknown(kind, item, ["化糞池"])
         s, gwp = FACTORS["septic"], FACTORS["gwp"]["CH4"]
         tonnes = amount * d(s["bo_per_bod"]) * d(s["mcf"]) * d(gwp) / 1000
         source = f"環境部公告附表三：BOD × {s['bo_per_bod']} × 化糞池 MCF {s['mcf']} × CH4 GWP {gwp}"
@@ -138,7 +155,17 @@ def calc_row(row, line):
 
 def calc(path):
     with open(path, encoding="utf-8-sig", newline="") as f:
-        rows = [calc_row(row, i) for i, row in enumerate(csv.DictReader(f), start=2)]
+        reader = csv.DictReader(f)
+        missing = [c for c in REQUIRED_COLUMNS if c not in (reader.fieldnames or [])]
+        if missing:
+            raise SystemExit(f"CSV 表頭缺 {'、'.join(missing)}，表頭要是 source,kind,item,amount,lhv,market_ef,leak_rate")
+        rows = []
+        for i, row in enumerate(reader, start=2):
+            if None in row:  # DictReader 把多出來的欄位放在 None 底下
+                raise SystemExit(f"第 {i} 列的欄位比表頭多：數字的千分位逗號要拿掉，或整個數字加引號（例如 \"100,000\"）")
+            rows.append(calc_row(row, i))
+    if not rows:
+        raise SystemExit("CSV 沒有資料列")
     total = lambda xs: float(r3(sum((d(x) for x in xs), Decimal(0))))
     scope1 = total(r["tco2e"] for r in rows if r["scope"] == 1)
     elec = [r for r in rows if r["scope"] == 2]
@@ -154,7 +181,7 @@ def calc(path):
 
 
 def carbon_fee(a):
-    emissions = d(a.emissions)
+    emissions = a.emissions
     notes = []
     if emissions < K_VALUE:
         notes.append("全廠直接排放加用電間接排放年合計未達 2.5 萬公噸 CO2e，不是碳費徵收對象（碳費收費辦法第 3 條）")
@@ -165,7 +192,8 @@ def carbon_fee(a):
     chargeable = r3((emissions - k) * factor)
     deduction = Decimal(0)
     if a.domestic_credits:
-        deduction = r3(min(d(a.domestic_credits) * d(FEE["domestic_credit_ratio"]), chargeable * d(FEE["domestic_credit_cap"])))
+        # 不四捨五入：先進位會讓扣除額超過 10% 上限
+        deduction = min(a.domestic_credits * d(FEE["domestic_credit_ratio"]), chargeable * d(FEE["domestic_credit_cap"]))
         notes.append(f"國內減量額度扣除比率 {FEE['domestic_credit_ratio']}，上限為收費排放量的 {FEE['domestic_credit_cap']:.0%}（碳費收費辦法第 9 條）")
     rate = RATES[a.rate]
     fee = math.floor((chargeable - deduction) * rate)
@@ -189,11 +217,11 @@ def main():
     p.add_argument("csv")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("carbon-fee", help="碳費試算")
-    p.add_argument("--emissions", type=float, required=True, help="年排放量（公噸 CO2e，全廠直接加用電間接）")
+    p.add_argument("--emissions", type=decimal_arg, required=True, help="年排放量（公噸 CO2e，全廠直接加用電間接）")
     p.add_argument("--rate", choices=list(RATES), default="general")
     p.add_argument("--high-leakage", action="store_true", help="經認定屬高碳洩漏風險")
     p.add_argument("--period", type=int, help="高碳洩漏的期別 1、2、3")
-    p.add_argument("--domestic-credits", type=float, default=0, help="國內減量額度（公噸）")
+    p.add_argument("--domestic-credits", type=decimal_arg, default=Decimal(0), help="國內減量額度（公噸）")
     p.add_argument("--json", action="store_true")
     a = parser.parse_args()
     if a.cmd == "carbon-fee" and (a.emissions < 0 or a.domestic_credits < 0):
