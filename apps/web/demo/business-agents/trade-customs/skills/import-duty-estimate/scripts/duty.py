@@ -4,13 +4,15 @@
 外幣按報關匯率換算（關稅法第 39 條，財政部關務署每旬公告）。
 關稅：從價＝完稅價格 × 稅率；從量＝每單位金額 × 數量；兩者都給（稅則寫「或…從高」）時取高者。
 貨物稅稅基＝完稅價格＋關稅（貨物稅條例第 18 條）。
-營業稅稅基＝完稅價格＋關稅＋貨物稅（加值型及非加值型營業稅法第 20 條），稅率預設 5%。
-推廣貿易服務費：使用者提供比率才算（貿易法第 21 條只定上限萬分之四‧二五），以完稅價格估算。
+營業稅稅基＝完稅價格＋關稅＋貨物稅＋菸酒稅與菸品健康福利捐（加值型及非加值型營業稅法第 20 條），稅率預設 5%。
+推廣貿易服務費：使用者提供比率才算（貿易法第 21 條只定上限萬分之四‧二五），以完稅價格估算；
+未逾新臺幣 100 元免收（經濟部國際貿易署〈推廣貿易服務費免收項目範圍〉第八點），以整張報單判斷。
 每一項四捨五入到元；實際金額以海關稅單為準。稅率要用 taiwan_trade__get_tariff 查到的數字，不要憑印象填。
 改寫自 mochistudio-vn/kitviet（MIT）tinh-landed-cost 的拆法（要付的錢與成本分開、營業稅能扣抵就不算成本）。
 
 用法：python3 duty.py --terms FOB --value 3000 --freight 200 --insurance 10 --fx 32 --duty-rate 5
-      [--specific-duty 38 --quantity 100] [--commodity-tax-rate 15] [--trade-fee-rate 0.04] [--vat-rate 5]
+      [--specific-duty 38 --quantity 100] [--commodity-tax-rate 15] [--tobacco-alcohol-tax 2600]
+      [--trade-fee-rate 0.04] [--vat-rate 5]
       [--vat-creditable yes|no] [--other-costs 8000] [--units 500] [--json]
 """
 import argparse
@@ -18,6 +20,7 @@ import json
 from decimal import ROUND_HALF_UP, Decimal
 
 TERMS = ("FOB", "CFR", "CIF")
+TRADE_FEE_EXEMPT_MAX = 100
 
 
 def dec(value) -> Decimal:
@@ -50,22 +53,27 @@ def compute(a):
         notes.append(f"從價 {ad_valorem:,} 元、從量 {specific:,} 元，取高者")
 
     commodity_tax = won(pct(customs_value + duty, a["commodity_tax_rate"])) if a["commodity_tax_rate"] else 0
-    vat_base = customs_value + duty + commodity_tax
+    tobacco_alcohol = won(a["tobacco_alcohol_tax"])
+    vat_base = customs_value + duty + commodity_tax + tobacco_alcohol
     vat = won(pct(vat_base, a["vat_rate"]))
     trade_fee = won(pct(customs_value, a["trade_fee_rate"])) if a["trade_fee_rate"] is not None else None
     if trade_fee is None:
         notes.append("推廣貿易服務費沒有算：請提供目前的收取比率（--trade-fee-rate），或在稅單上看實際金額")
-    payable = duty + commodity_tax + vat + (trade_fee or 0)
+    elif trade_fee <= TRADE_FEE_EXEMPT_MAX:
+        notes.append(f"推廣貿易服務費 {trade_fee:,} 元未逾 100 元，免收（以整張報單合計判斷；同一張報單有多項貨品時要合計後再看）")
+        trade_fee = 0
+    taxes = duty + commodity_tax + tobacco_alcohol
+    payable = taxes + vat + (trade_fee or 0)
 
-    other = won(a["other_costs"] or 0)
-    cost_wo_vat = customs_value + duty + commodity_tax + (trade_fee or 0) + other
+    other = won(a["other_costs"])
+    cost_wo_vat = customs_value + taxes + (trade_fee or 0) + other
     landed = {"yes": cost_wo_vat, "no": cost_wo_vat + vat}.get(a["vat_creditable"])
     if landed is None:
         notes.append("還不知道進口營業稅能不能扣抵銷項稅額：一般營業人通常可以扣抵、不算成本；個人或免稅營業人要算進成本。先問清楚再定到岸成本")
     per_unit = float((dec(landed) / dec(a["units"])).quantize(Decimal("0.01"), ROUND_HALF_UP)) if landed is not None and a["units"] else None
     result = {
         "terms": a["terms"], "customs_value": customs_value, "duty": duty, "commodity_tax": commodity_tax,
-        "vat_base": vat_base, "vat": vat, "trade_fee": trade_fee, "payable_total": payable,
+        "tobacco_alcohol_tax": tobacco_alcohol, "vat_base": vat_base, "vat": vat, "trade_fee": trade_fee, "payable_total": payable,
         "landed_cost": landed, "landed_cost_if_creditable": cost_wo_vat, "landed_cost_if_not_creditable": cost_wo_vat + vat,
         "landed_cost_per_unit": per_unit,
     }
@@ -87,6 +95,7 @@ def main():
     p.add_argument("--specific-duty", type=float, help="從量關稅（新臺幣／每單位）")
     p.add_argument("--quantity", type=float, help="從量關稅的數量（單位照稅則，例如 KGM）")
     p.add_argument("--commodity-tax-rate", type=float, help="貨物稅稅率（%）")
+    p.add_argument("--tobacco-alcohol-tax", type=float, help="菸酒稅與菸品健康福利捐合計（新臺幣，依菸酒稅法從量算好再填）")
     p.add_argument("--trade-fee-rate", type=float, help="推廣貿易服務費收取比率（%）")
     p.add_argument("--vat-rate", type=float, default=5.0, help="營業稅稅率（%），預設 5")
     p.add_argument("--vat-creditable", choices=["yes", "no"], help="進口營業稅能不能扣抵")
@@ -100,8 +109,9 @@ def main():
     for key, v in a.items():
         if isinstance(v, float) and v < 0:
             p.error(f"--{key.replace('_', '-')} 不能是負數")
-    if a["fx"] == 0:
-        p.error("--fx 不能是 0")
+    for key in ("fx", "quantity", "units"):
+        if a[key] == 0:
+            p.error(f"--{key} 不能是 0")
     if a["terms"] == "FOB" and a["freight"] is None:
         p.error("FOB 要加運至輸入口岸的運費：請提供 --freight（不知道就先問貨代報價，不要自己假設）")
     if a["terms"] in ("FOB", "CFR") and a["insurance"] is None:
@@ -114,7 +124,8 @@ def main():
     if a["json"]:
         print(json.dumps(result, ensure_ascii=False))
         return
-    labels = {"customs_value": "完稅價格", "duty": "關稅", "commodity_tax": "貨物稅", "vat_base": "營業稅稅基", "vat": "營業稅",
+    labels = {"customs_value": "完稅價格", "duty": "關稅", "commodity_tax": "貨物稅", "tobacco_alcohol_tax": "菸酒稅與健康福利捐",
+              "vat_base": "營業稅稅基", "vat": "營業稅",
               "trade_fee": "推廣貿易服務費", "payable_total": "進口時要繳的稅費合計", "landed_cost": "到岸成本",
               "landed_cost_if_creditable": "到岸成本（營業稅可扣抵）", "landed_cost_if_not_creditable": "到岸成本（營業稅不可扣抵）",
               "landed_cost_per_unit": "每件成本"}

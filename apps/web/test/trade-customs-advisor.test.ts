@@ -53,7 +53,9 @@ describe('進出口與關務顧問', () => {
     const ref = read('import-duty-estimate/references/duty-basics.md');
     expect(ref).toContain('貿易法第 21 條');
     expect(ref).toContain('萬分之四‧二五');
+    expect(ref).toContain('推廣貿易服務費免收項目範圍');
     expect(read('import-duty-estimate/SKILL.md')).toContain('--trade-fee-rate');
+    expect(read('import-duty-estimate/SKILL.md')).toContain('--tobacco-alcohol-tax');
   });
 
   it('營業稅先問能不能扣抵，才決定要不要算進成本', () => {
@@ -140,12 +142,33 @@ describe('稅費試算（duty.py）', () => {
     expect(duty({ terms: 'CIF', value: 10000, 'specific-duty': 38, quantity: 100 }).duty).toBe(3800);
   });
 
-  it('從量稅沒給數量時報錯', () => {
+  it('從量稅沒給數量或數量是 0 時報錯', () => {
     expect(dutyError({ terms: 'CIF', value: 10000, 'specific-duty': 38 })).toContain('數量');
+    expect(dutyError({ terms: 'CIF', value: 10000, 'specific-duty': 38, quantity: 0 })).toContain('quantity');
+    expect(dutyError({ terms: 'CIF', value: 10000, 'duty-rate': 5, units: 0 })).toContain('units');
   });
 
   it('推廣貿易服務費要使用者給比率才算', () => {
-    expect(duty({ terms: 'CIF', value: 100000, 'duty-rate': 0, 'trade-fee-rate': 0.04 }).trade_fee).toBe(40);
+    expect(duty({ terms: 'CIF', value: 1000000, 'duty-rate': 0, 'trade-fee-rate': 0.04 }).trade_fee).toBe(400);
+  });
+
+  it('推廣貿易服務費未逾 100 元免收，不算進稅費與成本', () => {
+    const r = duty({ terms: 'CIF', value: 100000, 'duty-rate': 0, 'trade-fee-rate': 0.04, 'vat-creditable': 'yes', units: 100 });
+    expect(r.trade_fee).toBe(0);
+    expect(r.payable_total).toBe(5000);
+    expect(r.landed_cost).toBe(100000);
+    expect(r.landed_cost_per_unit).toBe(1000);
+    expect(r.notes.join('')).toContain('100 元');
+    expect(duty({ terms: 'CIF', value: 250000, 'duty-rate': 0, 'trade-fee-rate': 0.04 }).trade_fee).toBe(0);
+    expect(duty({ terms: 'CIF', value: 252500, 'duty-rate': 0, 'trade-fee-rate': 0.04 }).trade_fee).toBe(101);
+  });
+
+  it('菸酒稅與菸品健康福利捐要加進營業稅稅基', () => {
+    const r = duty({ terms: 'CIF', value: 10000, 'duty-rate': 0, 'tobacco-alcohol-tax': 2600 });
+    expect(r.tobacco_alcohol_tax).toBe(2600);
+    expect(r.vat_base).toBe(12600);
+    expect(r.vat).toBe(630);
+    expect(r.payable_total).toBe(3230);
   });
 
   it('營業稅能扣抵時不算進到岸成本，不知道時兩種都列並提醒要問', () => {
