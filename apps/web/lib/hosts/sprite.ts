@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { APIError, SpritesClient, type Sprite } from '@fly/sprites';
 import { env } from '@/lib/env';
-import type { Liveness, Machine, MachineKind, RuntimeHost, ServiceSpec } from './types';
+import type { Liveness, Machine, RuntimeHost, ServiceSpec } from './types';
 
 /** SDK 的 APIError 會把 API 回傳的錯誤物件當成 message（變成 "[object Object]"），改取裡面的訊息與狀態碼。 */
 export function errorText(e: unknown): string {
@@ -68,7 +68,7 @@ export function createSpriteHost(deps?: SpritesLike): RuntimeHost {
   return {
     name: 'sprite',
 
-    async create(claim: string, _kind: MachineKind): Promise<Machine> {
+    async create(claim: string): Promise<Machine> {
       const s = await retryTransient(() => getOrCreateSprite(client(), claim));
       if (!s.url) throw new Error('Sprite 沒有對外網址');
       return { host: 'sprite', name: claim, url: s.url, token: null };

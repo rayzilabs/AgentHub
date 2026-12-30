@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createHostedOps } from '@/lib/hosted-runtime';
-import { hostFor, projectMachine, sleepSoon, versionMachine } from '@/lib/hosts';
+import { hostFor, projectMachine, sleepSoon } from '@/lib/hosts';
 import { errorText } from '@/lib/hosts/sprite';
 import type { HostName, Machine, RuntimeHost } from '@/lib/hosts/types';
 import { bringUpProject, destroyProjectMachine, spriteName } from '@/lib/project-runtime';
@@ -146,7 +146,7 @@ export async function moveHostedVersion(
   if (!data) throw new Error(`找不到代管版本 ${versionId}`);
   const version = data as HostedVersion;
   if (!MOVABLE_VERSION_STATUSES.includes(version.status)) return 'skipped';
-  const current = versionMachine(version);
+  const current = projectMachine(version);
   const sameHost = version.host === to;
   if (sameHost && current && (await ops.status(current)) !== 'gone') return 'already-there';
 

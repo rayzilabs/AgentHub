@@ -2,7 +2,7 @@ import { env } from '@/lib/env';
 import { HttpError } from '@/lib/http';
 import { signCreatorToken } from '@/lib/platform-tokens';
 import { MAX_ZIP_BYTES, RETIRABLE } from '@/lib/hosted-ui';
-import { defaultHost, versionMachine } from '@/lib/hosts';
+import { defaultHost, projectMachine } from '@/lib/hosts';
 import { E2B_TIMEOUT_MS } from '@/lib/hosts/e2b';
 import type { HostName, Liveness, Machine } from '@/lib/hosts/types';
 import { errorText } from '@/lib/hosts/sprite';
@@ -259,7 +259,7 @@ export async function syncVersion(db: Db, versionId: string, ops: HostedOps, now
       return fail(`建立代管環境失敗：${errorText(e)}`, '');
     }
   }
-  const m = versionMachine(version);
+  const m = projectMachine(version);
   // 另一個請求正在建立
   if (!m) return version;
   if (m.host === 'e2b') {
@@ -344,7 +344,7 @@ export async function setHostedSecrets(
     .eq('template_id', templateId).eq('mcp_name', mcpName).in('status', ['deploying', 'ready', 'published'])
     .not('sprite_name', 'is', null).not('sprite_url', 'is', null);
   if (error) throw error;
-  const machines = running.map(versionMachine).filter((m) => m !== null);
+  const machines = running.map(projectMachine).filter((m) => m !== null);
   if (machines.length === 0) return;
   const vars = await hostedEnv(db, templateId, mcpName);
   for (const m of machines) await ops.applyEnv(m, { ...vars, AGENTHUB_MCP_URL: `${m.url}/mcp` });

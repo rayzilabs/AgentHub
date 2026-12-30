@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { hostFor, versionMachine } from '@/lib/hosts';
+import { hostFor, projectMachine } from '@/lib/hosts';
 import type { HostName, Liveness, Machine, RuntimeHost } from '@/lib/hosts/types';
 import { HttpError, upstreamHeaders } from '@/lib/http';
 import type { Db } from '@/lib/supabase/admin';
@@ -45,7 +45,7 @@ export async function resolveRemoteTarget(db: Db, instanceId: string, mcpName: s
     if (versionError) throw versionError;
     if (version?.status === 'disabled') throw new HttpError(503, '這個工具服務已被暫停');
     // 租用時鎖定的是已發布版本；之後只會變成下架或停用
-    const edge = version && versionMachine(version);
+    const edge = version && projectMachine(version);
     if (!version || !['published', 'ready'].includes(version.status) || !edge) {
       throw new HttpError(404, '找不到這個工具服務');
     }

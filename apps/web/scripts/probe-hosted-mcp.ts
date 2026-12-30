@@ -22,7 +22,7 @@ process.env.MCP_SIGNING_KEY = generateKeyPairSync('ec', { namedCurve: 'P-256' })
 process.env.PLATFORM_URL = `http://127.0.0.1:${JWKS_PORT}`;
 const { adminDb } = await import('@/lib/supabase/admin');
 const { env } = await import('@/lib/env');
-const { hostFor, versionMachine } = await import('@/lib/hosts');
+const { hostFor, projectMachine } = await import('@/lib/hosts');
 const { errorText } = await import('@/lib/hosts/sprite');
 const { shellQuote } = await import('@/lib/project-runtime');
 const { publicJwk, signCreatorToken } = await import('@/lib/platform-tokens');
@@ -125,7 +125,7 @@ async function probe(runtime: string, creatorId: string, decoy: Machine | null):
   try {
     record(`${runtime}：版本建在 ${hostName}`, version.host === hostName, version.host);
     v = await hosted.syncVersion(db, version.id, ops);
-    const first = versionMachine(v);
+    const first = projectMachine(v);
     if (!first) {
       record(`${runtime}：部署成功`, false, `沒有建立機器：${v.status} ${v.log_tail}`);
       return;
@@ -142,7 +142,7 @@ async function probe(runtime: string, creatorId: string, decoy: Machine | null):
     if (v.status !== 'ready') return;
     record(`${runtime}：工具清單含 echo`, (v.tools as { name: string }[]).some((x) => x.name === 'echo'), JSON.stringify(v.tools));
 
-    const m = versionMachine(v)!;
+    const m = projectMachine(v)!;
     const deploy = await sh(m, asMcp('cat /srv/agenthub-mcp/deploy/deploy.sh'));
     record(`${runtime}：mcp 讀不到部署腳本（下載網址）`, deploy.code !== 0 && !deploy.out.includes('curl'), deploy.out);
     if (hostName === 'sprite') {

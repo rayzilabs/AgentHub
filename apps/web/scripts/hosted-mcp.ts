@@ -14,13 +14,13 @@ export function parseArgs(argv: string[]): { cmd: 'disable'; id: string } | { cm
 }
 
 async function disable(db: Db, id: string): Promise<void> {
-  const { hostFor, versionMachine } = await import('@/lib/hosts');
+  const { hostFor, projectMachine } = await import('@/lib/hosts');
   const { data: v, error } = await db.from('hosted_mcp_versions').update({ status: 'disabled' }).eq('id', id)
     .select('host, sprite_name, sprite_url, host_token').maybeSingle();
   if (error) throw error;
   if (!v) throw new Error(`找不到版本 ${id}`);
   console.log(`已停用 ${id}，閘道之後回 503`);
-  const m = versionMachine(v);
+  const m = projectMachine(v);
   if (!m) return;
   if (m.host === 'sprite') {
     const { SpritesClient } = await import('@fly/sprites');
