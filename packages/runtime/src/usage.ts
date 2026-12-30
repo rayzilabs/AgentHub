@@ -1,5 +1,6 @@
 import type { LanguageModelUsage } from 'ai';
 import type { Db } from './db';
+import { errorText } from './errors';
 import type { AgentInstance } from './types';
 
 /** response.modelId 是實際回答的模型；step.model 在備援時仍是主模型（見 model-fallback.ts） */
@@ -22,9 +23,29 @@ export function usageRow(ctx: UsageContext, step: StepLike) {
   };
 }
 
-export function usageRecorder(ctx: UsageContext): (step: StepLike) => Promise<void> {
-  return async (step) => {
-    const { error } = await ctx.db.from('usage_events').insert(usageRow(ctx, step));
-    if (error) console.error('[usage] 寫入失敗', error.message);
+export type UsageWrites = {
+  /** 每一步結束時呼叫：寫入不等完成，不擋 agent 的下一步 */
+  recorder(ctx: UsageContext): (step: StepLike) => void;
+  /** run 收尾前等所有寫入完成（失敗只記 log，不丟錯） */
+  settle(): Promise<void>;
+};
+
+/** 一個 run 一份 */
+export function createUsageWrites(): UsageWrites {
+  const pending: Promise<void>[] = [];
+  return {
+    recorder: (ctx) => (step) => {
+      pending.push((async () => {
+        try {
+          const { error } = await ctx.db.from('usage_events').insert(usageRow(ctx, step));
+          if (error) throw error;
+        } catch (e) {
+          console.error('[usage] 寫入失敗', errorText(e));
+        }
+      })());
+    },
+    settle: async () => {
+      await Promise.all(pending);
+    },
   };
 }

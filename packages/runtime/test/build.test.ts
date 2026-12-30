@@ -10,7 +10,7 @@ import { buildConsultantInstructions, buildManagerInstructions, SUMMARY_HEADINGS
 import type { ConsultantRunner } from '../src/consultant';
 import { skillsDir } from '../src/sync';
 import { textOf } from '../src/ui-stream';
-import { usageRow } from '../src/usage';
+import { createUsageWrites, usageRow } from '../src/usage';
 import type { AgentInstance } from '../src/types';
 import { seedConsultant, seedManager, seedProject, seedUser, testDb, tmpRoots } from './helpers';
 import { mockModel, promptText, textTurn, toolTurn } from './mock-model';
@@ -115,6 +115,29 @@ describe('usageRow', () => {
       run_id: 'r', project_id: 'p', instance_id: inst.id, template_id: inst.template_id, creator_id: inst.creator_id,
       model: 'gemini-3.8-flash', prompt_tokens: 100, output_tokens: 20, cached_tokens: 30, thought_tokens: 5,
     });
+  });
+});
+
+describe('createUsageWrites', () => {
+  const step = { response: { modelId: 'm' }, usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } } as never;
+
+  it('每一步的用量寫入不等它完成（不擋 agent 迴圈）；settle 等全部寫完，寫入失敗也不丟錯', async () => {
+    const finishers: ((r: { error: { message: string } | null }) => void)[] = [];
+    const fake = { from: () => ({ insert: () => new Promise((resolve) => finishers.push(resolve)) }) } as unknown as Db;
+    const usage = createUsageWrites();
+    const record = usage.recorder({ db: fake, projectId: 'p', runId: 'r', instance: instance() });
+    expect(record(step)).toBeUndefined();
+    record(step);
+    expect(finishers).toHaveLength(2);
+
+    let settled = false;
+    const done = usage.settle().then(() => { settled = true; });
+    finishers[0]({ error: null });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(settled).toBe(false);
+    finishers[1]({ error: { message: '模擬失敗' } });
+    await done;
+    expect(settled).toBe(true);
   });
 });
 

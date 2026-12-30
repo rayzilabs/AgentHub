@@ -10,7 +10,7 @@ import type { DeliveryBudget } from './tools/deliver';
 import { groupSecrets } from './project-store';
 import type { AgentInstance, SecretRow } from './types';
 import { readSnapshots, textOf } from './ui-stream';
-import { usageRecorder } from './usage';
+import type { UsageWrites } from './usage';
 
 export type ConsultantRunner = (instance: AgentInstance, task: string, abortSignal?: AbortSignal) => AsyncGenerator<UIMessage>;
 
@@ -36,6 +36,8 @@ export type ConsultantRunnerDeps = {
   envs?: Map<string, EnvResult>;
   /** 這個 run 同步失敗的工具箱名稱 */
   toolboxFailed?: ReadonlySet<string>;
+  /** 這個 run 的用量寫入 */
+  usage: UsageWrites;
 };
 
 export function createConsultantRunner(deps: ConsultantRunnerDeps): ConsultantRunner {
@@ -49,7 +51,7 @@ export function createConsultantRunner(deps: ConsultantRunnerDeps): ConsultantRu
       instance,
       sharedFiles: deps.sharedFiles,
       secrets: groupSecrets(deps.secrets, instance.id),
-      onStepEnd: usageRecorder({ db: deps.db, projectId: deps.config.PROJECT_ID, runId: deps.runId, instance }),
+      onStepEnd: deps.usage.recorder({ db: deps.db, projectId: deps.config.PROJECT_ID, runId: deps.runId, instance }),
       wrapUpAt: deps.wrapUpAt,
       gateway: deps.gateway,
       images: deps.images,

@@ -20,7 +20,7 @@ import {
 } from './run-store';
 import { agentDir, skillsDir, syncSharedFiles, syncSkills, syncToolbox } from './sync';
 import { consumeToEnd, hasContent, interruptedMessage, interruptedProgress, textOf, toolRecords } from './ui-stream';
-import { usageRecorder } from './usage';
+import { createUsageWrites, type UsageWrites } from './usage';
 
 export const RUN_TIMEOUT_MS = 15 * 60_000;
 /** 按停止後等串流自己結束的時間，超過就強制收尾 */
@@ -42,7 +42,7 @@ export type RunDeps = {
   fetchImpl?: typeof fetch;
 };
 
-type ActiveDeps = Omit<RunDeps, 'openDb' | 'modelFor'> & { db: Db; model: LanguageModel; images: ImageRegistry };
+type ActiveDeps = Omit<RunDeps, 'openDb' | 'modelFor'> & { db: Db; model: LanguageModel; images: ImageRegistry; usage: UsageWrites };
 
 // 每個程序在第一次 run 前清一次上個程序遺留的 running run（開機時沒有通行證，無法在開機時清）。
 // 在本程序建立任何 run 之前完成，所以不會誤清自己的 run。以 deps 為 key，每個 app 各自一份。
@@ -72,7 +72,7 @@ async function prepareRootAgent(
   clock: RunClock,
   gateway: PlatformGateway,
 ): Promise<PreparedRoot> {
-  const { db, config, model, images } = deps;
+  const { db, config, model, images, usage } = deps;
   const instances = await loadInstances(db, config.PROJECT_ID);
   const consultants = instances.filter((i) => i.role === 'consultant');
   if (consultants.length === 0) throw new Error('專案裡還沒有任何顧問');
@@ -119,7 +119,7 @@ async function prepareRootAgent(
     const built = await buildConsultant({
       db, model, config, instance: root, sharedFiles, images, runId, deliveries,
       secrets: groupSecrets(secrets, root.id),
-      onStepEnd: usageRecorder({ db, projectId: config.PROJECT_ID, runId, instance: root }),
+      onStepEnd: usage.recorder({ db, projectId: config.PROJECT_ID, runId, instance: root }),
       wrapUpAt: clock.soloWrapUpAt,
       gateway,
       env: envs.get(root.id),
@@ -147,9 +147,9 @@ async function prepareRootAgent(
     db, model, config, manager, consultants, sharedFiles, record, clock, images, inbox,
     runner: createConsultantRunner({
       db, model, config, runId, sharedFiles, secrets, images, envs, deliveries, toolboxFailed,
-      wrapUpAt: clock.consultantWrapUpAt, stopAt: clock.consultantStopAt, gateway,
+      wrapUpAt: clock.consultantWrapUpAt, stopAt: clock.consultantStopAt, gateway, usage,
     }),
-    onStepEnd: usageRecorder({ db, projectId: config.PROJECT_ID, runId, instance: manager }),
+    onStepEnd: usage.recorder({ db, projectId: config.PROJECT_ID, runId, instance: manager }),
   });
   return { rootId: manager.id, streamUI: built.streamUI, close: built.close };
 }
@@ -215,7 +215,7 @@ export async function startRun(
   const db = openDb(req.dbToken);
   // 一個 run 一份：read_file 確認過的共用資料夾圖片，送模型請求前換成簽名網址
   const images = createImageRegistry(db, config.PROJECT_ID, config.SHARED_ROOT);
-  const deps: ActiveDeps = { ...rest, db, images, model: modelFor(req.platformToken, images) };
+  const deps: ActiveDeps = { ...rest, db, images, model: modelFor(req.platformToken, images), usage: createUsageWrites() };
   await assertThreadInProject(db, req.threadId, config.PROJECT_ID);
   await cleanOrphanRunsOnce(runDeps, db);
   const runId = await createRun(db, req.threadId);
@@ -239,9 +239,10 @@ export async function startRun(
   };
   activeRuns.set(runId, requestStop);
 
+  // 登記要一次網路來回，跟載入對話同時進行；收尾時先等它登記完才取消
   const keepAlive = config.RUNTIME_HOST === 'e2b'
-    ? await startPlatformKeepAlive({ platformUrl: config.PLATFORM_URL, platformToken: req.platformToken, fetchImpl: deps.fetchImpl })
-    : await startSpriteKeepAlive({ taskName: `run-${runId}`, socketPath: config.SPRITE_API_SOCK });
+    ? startPlatformKeepAlive({ platformUrl: config.PLATFORM_URL, platformToken: req.platformToken, fetchImpl: deps.fetchImpl })
+    : startSpriteKeepAlive({ taskName: `run-${runId}`, socketPath: config.SPRITE_API_SOCK });
   const runTimeoutMs = deps.runTimeoutMs ?? RUN_TIMEOUT_MS;
   const clock = createRunClock(Date.now(), runTimeoutMs);
   // 時間到先通知 agent 中止；工具或串流卡住、中止沒有效果時，再過一段時間強制收尾
@@ -260,12 +261,13 @@ export async function startRun(
     clearTimeout(hardTimer);
     clearTimeout(graceTimer);
     await closeAgent?.().catch(() => undefined);
+    await deps.usage.settle();
     await finishRun(db, runId, result).catch((e) => console.error('[run] 無法更新 run 狀態', errorText(e)));
     // 狀態寫完才移除：平台在「已移除、狀態還沒寫」的空檔問到時，會誤判成中斷
     activeRuns.delete(runId);
     // 取消登記後 Sprite 會休眠，還沒送出的請求會凍結到有人叫醒它為止，所以收尾要做的事都放在這之前
     await beforeRelease?.();
-    await keepAlive.stop();
+    await (await keepAlive).stop();
   };
 
   let uiStream: ReadableStream<UIMessageChunk>;

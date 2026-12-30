@@ -276,6 +276,42 @@ describe('排隊訊息接續下一輪', () => {
     }
   });
 
+  it('keepalive 登記與載入對話同時進行：登記還沒回應，使用者訊息就已寫入', async () => {
+    const env = await seedEnv();
+    const sock = process.platform === 'win32'
+      ? `\\\\.\\pipe\\ka-${randomUUID()}`
+      : path.join(env.roots.agentsRoot, '..', `ka-${randomUUID()}.sock`);
+    let seenWhileRegistering = false;
+    const tasks = createServer((req, res) => {
+      req.resume();
+      req.on('end', async () => {
+        if (req.method === 'PUT' && !seenWhileRegistering) {
+          // 登記先不回應（比登記的逾時短），看這段時間裡使用者訊息有沒有寫進去
+          const deadline = Date.now() + 3_000;
+          while (Date.now() < deadline) {
+            if ((await messagesOf(env.threadId)).some((m) => m.kind === 'user')) {
+              seenWhileRegistering = true;
+              break;
+            }
+            await new Promise((r) => setTimeout(r, 100));
+          }
+        }
+        res.statusCode = req.method === 'DELETE' ? 204 : 200;
+        res.end();
+      });
+    });
+    await new Promise<void>((resolve) => tasks.listen(sock, resolve));
+    try {
+      const a = createApp({ openDb: () => db, modelFor: () => mockModel(textTurn('完成')), config: { ...env.config, SPRITE_API_SOCK: sock } });
+      await (await post(a, { thread_id: env.threadId, text: '問題' })).text();
+      expect(await waitForRunDone(db, env.threadId)).toMatchObject({ status: 'succeeded' });
+      expect(seenWhileRegistering).toBe(true);
+    } finally {
+      tasks.closeAllConnections();
+      await new Promise<void>((resolve) => tasks.close(() => resolve()));
+    }
+  });
+
   it('正常結束且沒有排隊：不呼叫 continue', async () => {
     const env = await seedEnv();
     const fetchImpl = fakeFetch();

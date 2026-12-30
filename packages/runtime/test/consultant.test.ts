@@ -4,6 +4,7 @@ import { ConsultantStoppedError } from '../src/errors';
 import { createRun } from '../src/run-store';
 import { loadInstances } from '../src/project-store';
 import { textOf } from '../src/ui-stream';
+import { createUsageWrites } from '../src/usage';
 import { seedConsultant, seedProject, seedThread, seedUser, testDb, tmpRoots, waitFor } from './helpers';
 import { emptyTurn, failingModel, mockModel, promptText, quotaError, textTurn, toolTurn } from './mock-model';
 import type { LanguageModel } from 'ai';
@@ -19,7 +20,7 @@ async function setup(model: LanguageModel) {
   const roots = await tmpRoots();
   const [instance] = await loadInstances(db, projectId);
   const makeRunner = (extra: Partial<ConsultantRunnerDeps> = {}) => createConsultantRunner({
-    db, model, runId, sharedFiles: [], secrets: [],
+    db, model, runId, sharedFiles: [], secrets: [], usage: createUsageWrites(),
     config: { PROJECT_ID: projectId, AGENTS_ROOT: roots.agentsRoot, SHARED_ROOT: roots.sharedRoot },
     ...extra,
   });
