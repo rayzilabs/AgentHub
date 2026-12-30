@@ -21,10 +21,10 @@ description: 決定要申請商標，或手上的商標要處理時用：類別�
 4. **規費試算**：用腳本，不要心算：
 
    ```bash
-   python3 ${CLAUDE_SKILL_DIR}/scripts/tm_fee.py --class 3:8 --class 35:retail=2,other=1 --efile --standard-names
+   python3 ${CLAUDE_SKILL_DIR}/scripts/tm_fee.py --date 2027-01-15 --class 3:8 --class 35:retail=2,other=1 --efile --standard-names
    ```
 
-   `--class 類別:商品數`，第 35 類寫 `35:retail=零售批發服務數,other=其他服務數`；`--efile` 電子申請、`--standard-names` 全部用參考名稱（只限電子申請）、`--expedite` 加速審查。回傳每類申請費、合計、核准後的註冊費與延展費。告訴使用者這只是官方規費，代理人另收服務費。
+   `--date` 預計送件日（不給就用今天；116 年 1 月 1 日起服務類也有超過 20 個的加收，所以金額看送件日），`--class 類別:商品數`，第 35 類寫 `35:retail=零售批發服務數,other=其他服務數`；`--efile` 電子申請、`--standard-names` 全部用參考名稱（只限電子申請）、`--expedite` 加速審查。回傳每類申請費、合計、核准後的註冊費與延展費。告訴使用者這只是官方規費，代理人另收服務費。
 5. **時程**：說明平均首次通知與審結時間（references 有最近一年的統計與出處）。急著上市可以申請加速審查，但要每類多付 6,000 元。
 6. **要不要找代理人**：自己用電子申請可以；商品多、有圖形、核駁風險中高、或要同時申請國外，建議找商標代理人。
 

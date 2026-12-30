@@ -64,24 +64,42 @@ describe('智財商標顧問', () => {
 });
 
 describe('trademark-filing：商標規費試算腳本', () => {
+  // 115.12.23 修正、116.1.1 施行：第 35～45 類服務也比照商品，每類超過 20 個每多一個加 200 元
+  const NEW = ['--date', '2027-01-01'];
+  const OLD = ['--date', '2026-12-31'];
+
   it('第 1～34 類 20 個商品以下每類 3,000 元；註冊費每類 2,500 元、延展每類 4,000 元', () => {
-    const r = fee('--class', '25:12');
+    const r = fee(...NEW, '--class', '25:12');
     expect(r).toMatchObject({ application_total: 3000, registration_fee: 2500, renewal_fee: 4000 });
     expect(r.classes).toEqual([{ class: 25, fee: 3000, detail: '第 25 類 12 個商品或服務：3,000 元' }]);
     expect(r.source).toContain('商標規費收費標準');
   });
 
-  it('超過 20 個，每多一個加 200 元', () => {
-    expect(fee('--class', '9:25').application_total).toBe(4000);
+  it('商品超過 20 個，每多一個加 200 元（新舊制相同）', () => {
+    expect(fee(...NEW, '--class', '9:25').application_total).toBe(4000);
+    expect(fee(...OLD, '--class', '9:25').application_total).toBe(4000);
   });
 
-  it('第 35 類：零售批發 5 個以下且其他服務 20 個以下 3,000 元，零售每多一個加 500、其他每多一個加 200', () => {
-    expect(fee('--class', '35:retail=7,other=22').application_total).toBe(4400);
-    expect(fee('--class', '35:retail=2').application_total).toBe(3000);
+  it('116 年 1 月 1 日起：服務每類超過 20 個每多一個加 200；第 35 類零售批發超過 5 個每多一個加 500', () => {
+    expect(fee(...NEW, '--class', '43:21').application_total).toBe(3200);
+    expect(fee(...NEW, '--class', '35:retail=7,other=22').application_total).toBe(4400);
+    expect(fee(...NEW, '--class', '35:retail=2').application_total).toBe(3000);
+    expect(fee(...NEW, '--class', '43:21', '--class', '35:retail=5,other=21').application_fee).toBe(6400);
+  });
+
+  it('115 年 12 月 31 日以前申請：服務每類 3,000 元，只有第 35 類零售批發超過 5 個加收', () => {
+    expect(fee(...OLD, '--class', '43:21').application_total).toBe(3000);
+    expect(fee(...OLD, '--class', '35:retail=7,other=22').application_total).toBe(4000);
+    expect(fee(...OLD, '--class', '43:21', '--class', '35:retail=5,other=21').application_fee).toBe(6000);
+  });
+
+  it('申請日可用民國日期，結果寫出套用哪一版', () => {
+    expect(fee('--date', '1151231', '--class', '43:21')).toMatchObject({ filing_date: '2026-12-31', application_total: 3000 });
+    expect(fee(...NEW, '--class', '43:21').fee_rule).toContain('116 年 1 月 1 日');
   });
 
   it('電子申請每件減 300；全部用參考名稱每類再減 300；加速審查每類加 6,000', () => {
-    const r = fee('--class', '25:5', '--class', '18:5', '--efile', '--standard-names', '--expedite');
+    const r = fee(...NEW, '--class', '25:5', '--class', '18:5', '--efile', '--standard-names', '--expedite');
     expect(r).toMatchObject({ application_fee: 6000, efile_discount: 300, standard_names_discount: 600, expedite_fee: 12000, application_total: 17100 });
   });
 
@@ -89,12 +107,14 @@ describe('trademark-filing：商標規費試算腳本', () => {
     expect(feeError('--class', '25:5', '--standard-names')).toContain('電子申請');
   });
 
-  it('類別不在 1～45、第 35 類沒分零售與其他、同一類重複時拒絕', () => {
+  it('類別不在 1～45、第 35 類沒分零售與其他或寫錯、同一類重複、日期錯誤時拒絕', () => {
     expect(feeError('--class', '46:3')).toContain('1～45');
     expect(feeError('--class', '35:10')).toContain('retail=');
+    expect(feeError('--class', '35:retail=0,other=0')).toContain('至少');
+    expect(feeError('--class', '35:retail=7,retail=1')).toContain('重複');
     expect(feeError('--class', '25:3', '--class', '25:4')).toContain('重複');
+    expect(feeError('--date', '2026-02-30', '--class', '25:3')).toContain('日期');
   });
-
 });
 
 describe('trademark-filing：期限試算腳本（行政程序法第 48 條）', () => {
@@ -129,5 +149,11 @@ describe('trademark-filing：期限試算腳本（行政程序法第 48 條）',
   it('沒給期間或日期錯誤時拒絕', () => {
     expect(pyError('trademark-filing/scripts/deadline.py', ['--from', '2026-03-10'])).toContain('--months');
     expect(pyError('trademark-filing/scripts/deadline.py', ['--from', '2026-02-30', '--days', '1'])).toContain('日期');
+  });
+
+  it('期間要是正整數', () => {
+    for (const args of [['--months', '0'], ['--days', '0'], ['--days', '-1']]) {
+      expect(pyError('trademark-filing/scripts/deadline.py', ['--from', '2026-03-10', ...args]), args.join(' ')).toContain('正整數');
+    }
   });
 });

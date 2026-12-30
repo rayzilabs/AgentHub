@@ -49,6 +49,8 @@ def add_months(start, months):
 def calculate(origin, months=None, days=None):
     if (months is None) == (days is None):
         raise DeadlineError("要給 --months 或 --days 其中一個")
+    if (months if months is not None else days) < 1:
+        raise DeadlineError("期間要是正整數")
     start = origin + timedelta(days=1)
     last = add_months(start, months) if months is not None else start + timedelta(days=days - 1)
     due, due_note = last, ""
