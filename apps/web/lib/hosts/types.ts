@@ -32,5 +32,7 @@ export interface RuntimeHost {
   /** 延長存活；Sprite 不需要，回 'running' */
   extend(m: Machine, ms: number): Promise<Liveness>;
   status(m: Machine): Promise<Liveness>;
+  /** 資料列上記的機器能不能直接沿用；不能就以 claim 重新 create */
+  reusable(m: Machine): Promise<boolean>;
   edgeHeaders(m: Machine): Record<string, string>;
 }

@@ -147,6 +147,12 @@ describe('Sprite 專屬的佈建與能力', () => {
     expect(createSpriteHost().restartsServicesItself).toBe(true);
   });
 
+  it('不直接沿用資料列上的機器：create 依名稱取得既有的並帶回最新網址；不呼叫 API', async () => {
+    const client = { getSprite: vi.fn(), createSprite: vi.fn(), deleteSprite: vi.fn() };
+    await expect(createSpriteHost(client).reusable(machine)).resolves.toBe(false);
+    expect(client.getSprite).not.toHaveBeenCalled();
+  });
+
   it('以 runtime 帳號替所有語言補齊 /etc/profile.d/languages_env（沙盒帳號寫不進去，包裝腳本會失敗）；補不了只警告', () => {
     const line = setupLine('/etc/profile.d/languages_env');
     expect(line).toBeDefined();

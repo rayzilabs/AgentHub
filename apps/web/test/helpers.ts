@@ -90,6 +90,7 @@ export function serviceHostedClient(db: Db, userId: string, ops: HostedOps): Hos
 
 /** 假的執行環境：每個方法都是 vi.fn，exec 預設回家目錄 /home/user */
 export function fakeRuntimeHost(name: HostName = 'e2b', created?: Machine) {
+  const status = vi.fn(async (_m: Machine): Promise<Liveness> => 'running');
   return {
     name,
     restartsServicesItself: name === 'sprite',
@@ -103,7 +104,9 @@ export function fakeRuntimeHost(name: HostName = 'e2b', created?: Machine) {
     restartService: vi.fn(async () => {}),
     serviceLog: vi.fn(async () => ''),
     extend: vi.fn(async (_m: Machine, _ms: number): Promise<Liveness> => 'running'),
-    status: vi.fn(async (_m: Machine): Promise<Liveness> => 'running'),
+    status,
+    // 與真的實作相同：E2B 依 status 判斷，Sprite 一律重新 create
+    reusable: vi.fn(async (m: Machine) => name === 'e2b' && (await status(m)) !== 'gone'),
     edgeHeaders: vi.fn((m: Machine): Record<string, string> => (m.host === 'e2b' ? { 'e2b-traffic-access-token': m.token ?? '' } : { authorization: 'Bearer fly' })),
   } satisfies RuntimeHost;
 }

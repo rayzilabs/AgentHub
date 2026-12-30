@@ -524,6 +524,16 @@ describe('keepalive', () => {
     expect(spriteHost.extend).toHaveBeenCalledExactlyOnceWith(sprite.machine, 300_000);
   });
 
+  it('延長失敗：平台只警告、照樣回成功（不帶 state），runtime 下一輪照常再送', async () => {
+    const { project } = await setup();
+    const host = fakeRuntimeHost('sprite');
+    host.extend.mockRejectedValue(new Error('E2B API 500'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await extendForKeepalive(db, project.id, () => host)).toEqual({ ok: true, state: undefined });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('E2B API 500'));
+    warn.mockRestore();
+  });
+
   it('還沒有機器時什麼都不做', async () => {
     const { project } = await setup();
     await db.from('projects').update({ sprite_name: null, sprite_url: null }).eq('id', project.id).throwOnError();

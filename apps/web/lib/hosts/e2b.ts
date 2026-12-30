@@ -252,6 +252,11 @@ chown root:root ${tmp} && chmod 755 ${tmp} && if cmp -s ${tmp} ${SVC_PATH}; then
       return infoState(m.name);
     },
 
+    // 重建會換名稱、網址、通行證，所以還在（含暫停）就沿用
+    async reusable(m) {
+      return (await infoState(m.name)) !== 'gone';
+    },
+
     edgeHeaders(m) {
       if (!m.token) throw new Error('E2B 沙盒缺少通行證（host_token）');
       return { 'e2b-traffic-access-token': m.token };

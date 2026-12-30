@@ -163,6 +163,11 @@ export function createSpriteHost(deps?: SpritesLike): RuntimeHost {
       }
     },
 
+    // create 依名稱取得既有的 Sprite，並帶回最新網址寫回資料列
+    async reusable() {
+      return false;
+    },
+
     edgeHeaders() {
       return { authorization: `Bearer ${env.spritesToken}` };
     },

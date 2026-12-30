@@ -142,6 +142,15 @@ describe('extend', () => {
   });
 });
 
+describe('reusable', () => {
+  it('沙盒還在（含暫停）就沿用；不見了才重建', async () => {
+    const { sdk, host } = setup();
+    sdk.getInfo.mockResolvedValueOnce({ state: 'running' }).mockResolvedValueOnce({ state: 'paused' })
+      .mockRejectedValueOnce(new SandboxNotFoundError('gone'));
+    expect([await host.reusable(machine), await host.reusable(machine), await host.reusable(machine)]).toEqual([true, true, false]);
+  });
+});
+
 describe('status', () => {
   it('running／paused／NotFound 對應三種', async () => {
     const { sdk, host } = setup();

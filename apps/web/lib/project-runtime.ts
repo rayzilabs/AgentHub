@@ -247,10 +247,9 @@ export async function provisionProject(db: Db, projectId: string, hosts: (n: Hos
     const { data: row, error } = await db.from('projects').select('host, sprite_name, sprite_url, host_token').eq('id', projectId).single();
     if (error) throw error;
     const host = hosts(row.host as HostName);
-    // 舊機器還在（含暫停）就沿用
     const existing = projectMachine(row);
     await bringUpProject(db, host, projectId, {
-      existing: existing && (await host.status(existing)) !== 'gone' ? existing : null,
+      existing: existing && (await host.reusable(existing)) ? existing : null,
       // 建好就寫回：之後的步驟失敗時，刪除專案或重新建立都找得到這台
       created: (m) => setMachineState(db, projectId, m),
     });

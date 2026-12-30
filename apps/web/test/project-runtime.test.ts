@@ -267,16 +267,16 @@ describe('provisionProject', () => {
     expect(await loadProjectMachine(db, id)).toEqual(half);
   });
 
-  it('Sprite 專案的舊機器還在時同樣沿用，不再建立', async () => {
-    const id = await projectOn('sprite', { sprite_name: 'agenthub-x', sprite_url: 'https://s.example' });
-    const host = fakeRuntimeHost('sprite');
+  it('沿不沿用舊機器由執行環境決定：不沿用時重新 create，並寫回最新的網址', async () => {
+    const id = await projectOn('sprite', { sprite_name: 'agenthub-x', sprite_url: 'https://stale.example' });
+    const host = fakeRuntimeHost('sprite', { host: 'sprite', name: spriteName(id), url: 'https://fresh.example', token: null });
     stubHealth(id);
 
     await provisionProject(db, id, () => host);
 
-    expect(host.status).toHaveBeenCalledWith({ host: 'sprite', name: 'agenthub-x', url: 'https://s.example', token: null });
-    expect(host.create).not.toHaveBeenCalled();
-    expect((await projectRow(id)).sprite_status).toBe('ready');
+    expect(host.reusable).toHaveBeenCalledWith({ host: 'sprite', name: 'agenthub-x', url: 'https://stale.example', token: null });
+    expect(host.create).toHaveBeenCalledExactlyOnceWith(spriteName(id), 'project');
+    expect(await projectRow(id)).toMatchObject({ sprite_url: 'https://fresh.example', sprite_status: 'ready' });
   });
 
   it('Sprite 專案沒有機器時以固定名稱建立', async () => {
